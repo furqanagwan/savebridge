@@ -142,6 +142,7 @@ When several saves share a container, writing one must keep the other blobs
 |---|---|
 | **None**: identical bytes | 13 of 17 games |
 | Compression | FF7 Remake (Xbox: `bilz` header + zlib; Steam: raw), FF7 Rebirth (Xbox: bare zlib) |
+| MD5 in front (Steam only), format marker | BioShock Infinite (section 12) |
 | Checksum trailer version | METAL GEAR SOLID Δ (CityHash64 trailer, obfuscated differently: Steam v2, Xbox v1) |
 | Encrypted per account | Capcom RE Engine (DSSS, section 10), KINGDOM HEARTS III on Steam |
 | Different encryption key | Resonance: A Plague Tale Legacy (section 13) |
@@ -593,6 +594,57 @@ Xbox adds two blobs:
 
 No account ID. Re-encoding the account's own Xbox saves reproduces all four
 blobs byte for byte.
+
+### BioShock Infinite
+
+| | Steam | Xbox (Legacy Edition) |
+|---|---|---|
+| Location | `Steam\userdata\<account id>\8870\remote\SaveData\` | `wgs` plus an `xgs` copy |
+| Save | `<Checkpoint>-<episode>_<M>_<D>_<YYYY>_<h>_<m>_<s>_<counter>.bkm` / `.sav` | container `<T×8><C×2>0<E><N×2>000.bkm` / `.sav`, blob `data` |
+| Profile | `remote\profile.bin` (starts with the SHA-1 of the rest) | container `ProfileData`, blob `data` |
+
+`.bkm` files are chapter-select bookmarks, `.sav` files the other checkpoints.
+Xbox names are base-32 numbers (`0-9A-V`), least significant digit first:
+T is the save time in seconds since 0001-01-01, C the checkpoint number, E the
+episode (0 main story, 1 Clash in the Clouds, 2 and 3 Burial at Sea), N the save
+counter. `V2JUNDR1700220000.bkm` is Burial at Sea 1, checkpoint 7, 2023-02-15 21:57:51.
+
+The save differs only in its head:
+
+```
+Steam  16 bytes  MD5 of everything after it
+both   u32       Steam 0xC24860DB, Xbox 0xC24860DA
+       u32       save version (0x68 in 2023, 0x6A in the Legacy Edition)
+       u32 u32   0xA13580C2, 1
+       u32       offset of the name table; Steam counts its 16 MD5 bytes
+       ...
+       u32       footer 0xC12581B2
+```
+
+Stripping the MD5 without lowering the table offset by 16 leaves a broken save.
+No account ID.
+
+**Checkpoint numbers** are positions in the game's `CheckpointDisplayInfo` lists
+(`Localization\INT\Arc_XGameInfo.INT`, `DLCB_CheckpointInfo.INT`,
+`DLCC_CheckpointInfo.INT`). Those lists hold titles, not Steam's checkpoint names:
+
+- Main story: matched by comparing the name tables of the same checkpoint's
+  saves from both stores.
+- Burial at Sea 1: 1, 2 and 7, and Burial at Sea 2: 3, 54 and 57, confirmed with
+  real Xbox saves. The rest follow from the titles and the order of the
+  checkpoint sections in `DLCB__XGame.ini` and `DLCC__XGame.ini`.
+- Other numbers appear as `checkpoint<N>` and are not written to Steam.
+
+Findings from testing in game (Steam → Xbox):
+
+- Saves from 2023 (version 0x68) load; the game then saves in version 0x6A.
+- Imported saves appear next to the player's own and sync to the cloud.
+- Clash in the Clouds seems to keep one save: starting it dropped the older one.
+  savebridge imports a Clash save only when it is picked with `--only`.
+- One of eleven imported saves (`Clinic_SuchongsLabs`, a `.sav`) was gone after
+  a play session. The cause isn't known.
+- Loading imported late-game saves did not unlock achievements for the parts
+  that were skipped.
 
 ## 13. Hard cases
 
