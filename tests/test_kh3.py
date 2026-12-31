@@ -9,7 +9,7 @@ from savebridge import cli, core, platforms
 from savebridge.games import SaveError, get_game
 from savebridge.games import kh3
 from savebridge.wgs import WgsStore
-from tests.helpers import empty_wgs
+from tests.helpers import empty_wgs, on_console
 
 GAME = get_game('kh3')
 UPLOADER = '76561197960265851'   # made-up SteamID64s (account numbers 123 and 456)
@@ -51,6 +51,24 @@ class FormatTest(unittest.TestCase):
         with mock.patch.object(platforms, 'steam_users', lambda: []):
             with self.assertRaisesRegex(SaveError, 'cannot identify'):
                 GAME.identify(kh3.encrypt(plain(5), UPLOADER), 'dl/kh3sv2/data/KHIII_slot0.bin')
+
+
+class PlayStationTest(unittest.TestCase):
+    def test_slots_by_file_name_or_console_save(self):
+        one = on_console('CUSA12031', 'kh3sv2-data', {'slot3.bin': plain(9), 'system.bin': plain(1), 'icon': b'png'})
+        self.assertEqual({s.key: s.parts['Data'] for s in GAME.decode_console(one)},
+                         {'slot3': plain(9), 'system': plain(1)})
+        for name, file, key in (('KH3-SLOT-2', 'data', 'slot2'), ('kh3sv2', 'data', 'slot0'),
+                                ('KH3-SYSTEM', 'data', 'system'), ('SAVE', 'KHIII_slot12.bin', 'slot12')):
+            console = on_console('PPSA35999', name, {file: plain(7)})
+            [save] = GAME.decode_console(console)
+            self.assertEqual(save.key, key)
+            self.assertEqual(GAME.encode_console(save.with_key(key), console), {file: plain(7)})
+            self.assertEqual(GAME.made_with(save), (5, 2))
+
+    def test_two_files_for_one_slot(self):
+        with self.assertRaisesRegex(SaveError, 'which of its files is slot0'):
+            GAME.decode_console(on_console('CUSA12031', 'SAVE', {'a': plain(1), 'b': plain(2)}))
 
 
 class EndToEndTest(unittest.TestCase):

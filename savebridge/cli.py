@@ -9,7 +9,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-from . import community, package
+from . import community, consoles, package
 from .core import (Target, backup_owner, backup_target, backups, ensure_game_closed,
                    read_backup, resolve, scan, steam_candidates)
 from .games import GAMES, Game, Save, SaveError, get_game
@@ -107,7 +107,7 @@ class _Report:
         return _emit(self.data) if self.quiet else 0
 
 
-def _changes(game: Game, saves: list[Save], dest: Target) -> list[dict]:
+def _changes(game: Game, saves: list[Save], dest: Target | consoles.Export) -> list[dict]:
     """What writing ``saves`` does to each save that is there now."""
     try:
         existing = dest.read().saves
@@ -116,11 +116,22 @@ def _changes(game: Game, saves: list[Save], dest: Target) -> list[dict]:
     out = []
     for s in saves:
         old = existing.get(s.key)
-        out.append({'key': s.key, 'text': game.describe(s), 'source': s.source,
+        out.append({'key': s.key, 'text': game.describe(s), 'source': s.source.removeprefix('\\\\?\\'),
                     'replaces': game.describe(old) if old else None,
                     # The mistake that hurts most: an old save over a newer one.
                     'older': bool(old and s.created and old.created and s.created < old.created)})
     return out
+
+
+def _preview(report: _Report, changes: list[dict]) -> None:
+    report.data['saves'] = changes
+    width = max([len(c['key']) for c in changes] + [10])
+    for c in changes:
+        report.say(f'  {c["key"]:<{width}}  {c["text"]}')
+        report.say(f'  {"":<{width}}  from {c["source"]}')
+        if c['replaces']:
+            newer = ' (which is NEWER)' if c['older'] else ''
+            report.say(f'  {"":<{width}}  replaces {c["replaces"]}{newer}')
 
 
 def _write(game: Game, saves: list[Save], dest: Target, args, report: _Report, merge: bool = True) -> int:
@@ -129,14 +140,7 @@ def _write(game: Game, saves: list[Save], dest: Target, args, report: _Report, m
     report.store('target', dest)
     report.say(f'\nInto {dest}\n  {dest.path}\n')
     saves = dest.prepare(saves) if merge else [game.rebind(s, dest.account) for s in saves]
-    report.data['saves'] = changes = _changes(game, saves, dest)
-    width = max([len(c['key']) for c in changes] + [10])
-    for c in changes:
-        report.say(f'  {c["key"]:<{width}}  {c["text"]}')
-        report.say(f'  {"":<{width}}  from {c["source"]}')
-        if c['replaces']:
-            newer = ' (which is NEWER)' if c['older'] else ''
-            report.say(f'  {"":<{width}}  replaces {c["replaces"]}{newer}')
+    _preview(report, _changes(game, saves, dest))
     if args.dry_run:
         report.say('\nDry run: nothing written.')
         return report.done()
@@ -162,6 +166,46 @@ def _write(game: Game, saves: list[Save], dest: Target, args, report: _Report, m
     return report.done()
 
 
+WAY_BACK = {
+    'ps5': 'On the PS5, put the changed files into the save with your save tool: in Garlic SaveMgr, mount the save '
+           'under Browse and drag them in; in Flan Saves, import the folder on its web page.',
+    'ps4': 'Copy the folder to PS4/APOLLO on a USB drive, then copy the save to the console with Apollo Save Tool, '
+           'which signs it for your account.',
+    'ps3': 'Sign the save for your console again with your save tool before you copy it back.',
+}
+
+
+def _to_playstation(game: Game, saves: list[Save], args, report: _Report) -> int:
+    """Puts saves into a copy of the player's own PlayStation export."""
+    export = consoles.Export(game, long_path(Path(args.into)))
+    if not saves:
+        return report.nothing('Nothing to copy.')
+    out = Path(args.out) if args.out else consoles.beside(Path(args.into))
+    report.data['target'] = {'store': export.platform, 'account': None, 'path': str(out)}
+    report.say(f'\nInto a copy of your {export} export\n  {out}\n')
+    saves, notes = export.prepare(saves)
+    changes = export.changes(saves)
+    report.warn(notes)
+    _preview(report, _changes(game, saves, export))
+    for what, gone in (('files', False), ('removed', True)):
+        report.data[what] = sorted(f'{place}/{name}' for place, changed in changes.items()
+                                   for name, data in changed.items() if (data is None) == gone)
+    if args.dry_run:
+        report.say('\nDry run: nothing written.')
+        return report.done()
+    export.write(saves, long_path(out))
+    report.data['written'] = True
+    report.say(f'\nWrote and verified {len(saves)} save(s). The files that changed:')
+    for name in report.data['files']:
+        report.say(f'  {name}')
+    report.next(WAY_BACK[export.platform])
+    if report.data['removed']:
+        report.next('Delete these from the save on the console, they belong to what was there before:\n  '
+                    + '\n  '.join(report.data['removed']))
+    report.next('Keep your own export: it is the backup of what the console has now.')
+    return report.done()
+
+
 # ---- commands ----------------------------------------------------------------
 
 
@@ -170,13 +214,15 @@ def _status(g: Game) -> str:
 
 
 def cmd_games(args) -> int:
+    on = {g.id: consoles.platforms_of(g) for g in GAMES.values()}
     if args.json:
         return _emit([{'id': g.id, 'name': g.name, 'steam_app_id': g.steam_app_id,
-                       'xbox_package': g.xbox_package_prefix.rstrip('_'), 'verified': list(g.verified),
-                       'note': g.note} for g in GAMES.values()])
+                       'xbox_package': g.xbox_package_prefix.rstrip('_'), 'playstation': on[g.id],
+                       'verified': list(g.verified), 'note': g.note} for g in GAMES.values()])
     w = max(len(g.id) for g in GAMES.values())
     for g in GAMES.values():
-        print(f'{g.id:<{w}}  {g.name}  (Steam app {g.steam_app_id}, Xbox {g.xbox_package_prefix}*)')
+        playstation = ''.join(f', {p.upper()}' for p in on[g.id])
+        print(f'{g.id:<{w}}  {g.name}  (Steam app {g.steam_app_id}, Xbox {g.xbox_package_prefix}*{playstation})')
         print(f'{"":<{w}}  {_status(g)}' + (f' ({g.note})' if g.note else ''))
     return 0
 
@@ -284,19 +330,33 @@ def cmd_import(args) -> int:
 
 
 def cmd_export(args) -> int:
+    if not (args.out or args.into):
+        raise SaveError('say where to: --out <folder> for loose files, or --into <your PlayStation export>')
     game = get_game(args.game)
     src = resolve(game, args.source, args.steam_account, args.xbox_account)
+    report = _Report(args)
+    report.store('source', src)
     r = src.read()
-    for w in r.warnings:
-        print(f'warning: {w}')
-    saves = _select(game, r.saves, args)
+    report.warn(r.warnings)
+    saves = _apply_slot_map(game, _pick_files(game, _select(game, r.saves, args), args), args.slot_map)
+    if args.into:
+        report.say(f'From {src}\n  {src.path}')
+        return _to_playstation(game, saves, args, report)
     out = Path(args.out)
+    report.data['target'] = {'store': 'folder', 'account': None, 'path': str(out)}
+    report.data['saves'] = [{'key': s.key, 'text': game.describe(s), 'source': s.source,
+                             'replaces': None, 'older': False} for s in saves]
     for s in saves:
-        game.write_files('steam', long_path(out), s)  # Steam's loose-file layout travels well
-        print(f'  {s.key:<14} {game.describe(s)}')
-    print(f'Exported {len(saves)} save(s) to {out}. Anyone can bring them in with '
-          f'"savebridge import {game.id} <folder> --to steam|xbox".')
-    return 0
+        if not args.dry_run:
+            game.write_files('steam', long_path(out), s)  # Steam's loose-file layout travels well
+        report.say(f'  {s.key:<14} {game.describe(s)}')
+    if args.dry_run:
+        report.say('\nDry run: nothing written.')
+        return report.done()
+    report.data['written'] = True
+    report.next(f'Exported {len(saves)} save(s) to {out}. Anyone can bring them in with '
+                f'"savebridge import {game.id} <folder> --to steam|xbox".')
+    return report.done()
 
 
 def cmd_check(args) -> int:
@@ -504,7 +564,9 @@ def main(argv: list[str] | None = None) -> int:
     writing.add_argument('--slot-map', metavar='MAP',
                          help='move slots while copying, e.g. 1:5,2:6')
     writing.add_argument('--dry-run', action='store_true', help='show the plan, write nothing')
-    writing.add_argument('--force', action='store_true', help='skip the game-running check')
+
+    into_game = argparse.ArgumentParser(add_help=False)
+    into_game.add_argument('--force', action='store_true', help='skip the game-running check')
 
     as_json = argparse.ArgumentParser(add_help=False)
     as_json.add_argument('--json', action='store_true', help='machine-readable output (for the app)')
@@ -527,24 +589,26 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('paths', nargs='+', help='files, folders, ZIP archives or WGS stores')
     p.add_argument('--game', help='restrict recognition to one game (default: auto-detect)')
 
-    p = sub.add_parser('convert', parents=[accounts, choose, writing, as_json],
+    p = sub.add_parser('convert', parents=[accounts, choose, writing, into_game, as_json],
                        help="copy saves between this PC's Steam and Xbox accounts")
     p.add_argument('game')
     p.add_argument('direction', choices=['steam-to-xbox', 'xbox-to-steam'])
 
-    p = sub.add_parser('import', parents=[accounts, choose, writing, as_json],
-                       help='bring in save files from anywhere (another account, a download, a zip)')
+    p = sub.add_parser('import', parents=[accounts, choose, writing, into_game, as_json],
+                       help='bring in save files from anywhere (another account, a download, a PlayStation export)')
     p.add_argument('game')
     p.add_argument('paths', nargs='+', help='files, folders or .zip archives')
     p.add_argument('--to', required=True, choices=['steam', 'xbox'])
     p.add_argument('--ignore-checksum', action='store_true',
                    help='accept saves whose checksum is wrong (it is rewritten)')
 
-    p = sub.add_parser('export', parents=[accounts, choose],
-                       help='copy saves to a folder to share or keep')
+    p = sub.add_parser('export', parents=[accounts, choose, writing, as_json],
+                       help='copy saves to a folder to share or keep, or into a PlayStation export')
     p.add_argument('game')
     p.add_argument('--from', dest='source', required=True, choices=['steam', 'xbox'])
-    p.add_argument('--out', required=True)
+    p.add_argument('--into', metavar='EXPORT',
+                   help='your decrypted PlayStation export of the game (a folder or ZIP): the saves go into a copy of it')
+    p.add_argument('--out', metavar='FOLDER', help='where to put the files (with --into: a new folder next to it)')
 
     p = sub.add_parser('locate', parents=[as_json],
                        help='show where each game is installed and where its saves are, on both stores')

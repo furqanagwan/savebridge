@@ -1,3 +1,4 @@
+import hashlib
 import struct
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from unittest import mock
 from savebridge import cli, core, platforms
 from savebridge.games import SaveError, get_game
 from savebridge.wgs import WgsStore
-from tests.helpers import empty_wgs
+from tests.helpers import empty_wgs, on_console
 
 GAME = get_game('kcd2')
 
@@ -36,6 +37,46 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(list(GAME.pick_files(s, 'save003.whs').parts), ['save003.whs'])
         with self.assertRaises(SaveError):
             GAME.pick_files(s, 'missing.whs')
+
+
+class PlayStationTest(unittest.TestCase):
+    def both(self, save_id: int, size: int = 64) -> tuple[bytes, bytes]:
+        """The same save as PC and as PS5 write it."""
+        body = whs(save_id) + bytes(size) + b'0XBP'
+        return body + hashlib.md5(body + bytes(60)).digest() + bytes(44), body + bytes(44)
+
+    def test_only_the_end_of_a_file_differs(self):
+        pc, ps5 = self.both(5)
+        console = on_console('PPSA21704', 'playline2', {'save005.whs': ps5, 'thumbs.bin': b'x'})
+        [save] = GAME.decode_console(console)
+        self.assertEqual((save.key, save.parts), ('playline2', {'save005.whs': pc}))
+        self.assertEqual(GAME.encode_console(save, console), {'save005.whs': ps5})
+        newer, theirs = self.both(6)
+        self.assertEqual(GAME.encode_console(GAME._save('playline2', {'exit.whs': newer}, ''), console),
+                         {'exit.whs': theirs, 'save005.whs': None})     # replaced as a whole
+        self.assertEqual(GAME.made_with(save), (1, 1, 1))
+        # Also when someone hands over the loose file.
+        self.assertEqual(GAME.identify(ps5, 'dl/playline2/save005.whs').parts, {'save005.whs': pc})
+        self.assertEqual(GAME.identify(pc, 'dl/playline2/save005.whs').parts, {'save005.whs': pc})
+
+    def test_settings_are_left_alone(self):
+        self.assertEqual(GAME.decode_console(on_console('PPSA21704', 'profiles', {'a.whs': self.both(1)[1]})), [])
+
+    def test_the_newest_that_fit(self):
+        block = 64 * 1024
+        parts = {f'save{i:03}.whs': self.both(i, block)[0] for i in (3, 9, 7)}     # two blocks each
+        save = GAME._save('playline0', parts, 'here')
+        old = {'save003.whs': self.both(3)[1]}      # one block, which the new saves can have
+        for blocks, names in ((5, ['save009.whs', 'save007.whs']), (4, ['save009.whs', 'save007.whs']),
+                              (3, ['save009.whs']), (1, ['save009.whs']),
+                              (6, ['save009.whs', 'save007.whs', 'save003.whs']), (None, list(parts))):
+            console = on_console('PPSA21704', 'playline0', old, room=blocks and blocks * block)
+            self.assertEqual(set(GAME.for_console(save, console).parts), set(names), blocks)
+            self.assertEqual(bool(console.notes), len(names) < 3, blocks)
+
+    def test_an_unknown_ending_does_not_go_to_a_console(self):
+        with self.assertRaisesRegex(SaveError, 'ends in a way'):
+            GAME.encode_console(GAME._save('playline0', {'a.whs': whs(1)}, ''), on_console('PPSA21704', 'playline0', {}))
 
 
 class EndToEndTest(unittest.TestCase):
@@ -80,6 +121,14 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(self.run_cli('convert', 'kcd2', 'xbox-to-steam'), 0)
         p = self.home / 'Saved Games' / 'kingdomcome2' / 'saves' / 'playline0' / 'exit.whs'
         self.assertEqual(p.read_bytes(), whs(20, 'ExitSave'))
+
+    def test_a_playthrough_on_steam_is_replaced_as_a_whole(self):
+        d = self.home / 'Saved Games' / 'kingdomcome2' / 'saves' / 'playline0'
+        d.mkdir(parents=True)
+        (d / 'save001.whs').write_bytes(whs(1))
+        self.assertEqual(self.run_cli('convert', 'kcd2', 'xbox-to-steam'), 0)
+        self.assertEqual([p.name for p in d.iterdir()], ['exit.whs'])       # the other one is in the backup
+        self.assertEqual(len(list((self.local / 'backups' / 'kcd2').iterdir())), 1)
 
     def test_files_option_rejected_for_games_without_it(self):
         s = GAME.collect([GAME.identify(whs(1), 'dl/playline0/save001.whs')]).saves['playline0']

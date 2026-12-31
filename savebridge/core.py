@@ -10,7 +10,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import platforms
+from . import consoles, platforms
 from .games import Game, ReadResult, Save, SaveError
 from .platforms import (Account, LocalAccount, SteamAccount, XboxAccount, active_steam_user,
                         backup, long_path, parse_steam_id, parse_xuid, running_processes,
@@ -281,17 +281,9 @@ def scan(game: Game, paths: list[Path], strict: bool = True) -> ReadResult:
         if len(paths) > 1:
             raise SaveError('import one savebridge package at a time')
         return package.saves_of(game, packages[0])[1]
-    from .consoles import find as find_console_saves
-    console = find_console_saves([p for p in paths if p.is_dir()])
-    if console:
-        # A decrypted PlayStation save: the game maps the console's files itself.
-        if len(console) > 1:
-            listing = '\n  '.join(c.label() for c in console)
-            raise SaveError(f'found {len(console)} console saves; import one at a time:\n  {listing}')
-        r = ReadResult()
-        for s in game.from_console(console[0]):
-            r.saves[s.key] = s
-        return r
+    on_console = consoles.find(paths)
+    if on_console:
+        return consoles.scan(game, on_console)
     found, warnings, groups = [], [], {}
     for group, name, data in _iter_files(paths):
         try:
@@ -308,6 +300,8 @@ def scan(game: Game, paths: list[Path], strict: bool = True) -> ReadResult:
                         f'\n  {listing}')
     r = game.collect(found)
     r.warnings[:0] = warnings
+    if not r.saves and consoles.encrypted(paths):
+        raise SaveError(consoles.ENCRYPTED)
     return r
 
 

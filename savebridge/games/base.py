@@ -11,6 +11,7 @@ A game plugin answers these questions:
 4. Optionally: how to combine an incoming save with the one already there
    (prepare), move a save to another slot (remap), and rewrite an account ID
    stored inside a save (rebind).
+5. Optionally: how a PlayStation keeps it.             decode_console() / encode_console()
 
 A logical save (``Save``) holds platform-neutral bytes: whatever per-platform
 wrapping a game applies (checksums, headers, encryption) is removed on read and
@@ -182,16 +183,33 @@ class Game(ABC):
         """Move a save to a different logical slot."""
         raise SaveError(f'{self.name} does not support moving saves between slots')
 
-    # ---- console saves (decrypted PlayStation exports, see savebridge/consoles.py) ----
+    # ---- PlayStation (decrypted exports, see savebridge/consoles.py) --------
+    #
+    # Only for games whose layout someone has documented from real console saves.
+    # ``console`` is a consoles.ConsoleSave: one save folder of the console.
 
-    def from_console(self, save) -> list[Save]:
-        """Platform-neutral saves from a decrypted console save (a consoles.ConsoleSave).
+    playstation: tuple[str, ...] = ()   # its title IDs on PS4 (CUSA...) and PS5 (PPSA...)
+    console_shared: bool = False        # one console save holds many, so new ones can join them
 
-        Only implemented once a real console save has been tested for the game.
-        """
-        raise SaveError(f'{save.label()} found, but savebridge does not convert {self.name} saves '
-                        f'from {save.platform_name} yet. Each console layout needs a real save to '
-                        f'test against: open an issue to help add it.')
+    def decode_console(self, console) -> list[Save]:
+        """The logical saves in a console save. None if it holds something else, like settings."""
+        raise NotImplementedError
+
+    def for_console(self, save: Save, console) -> Save:
+        """``save`` the way it can go into ``console``. Default: as it is.
+        What the player should know about that goes into ``console.notes``."""
+        return save
+
+    def encode_console(self, save: Save, console) -> dict[str, bytes | None]:
+        """The files of ``console`` that change when ``save`` goes into it (None: delete)."""
+        raise NotImplementedError
+
+    def made_with(self, save: Save) -> tuple[int, ...]:
+        """The version of the game or its format that wrote ``save``, if it says so. Older
+        versions don't load newer saves, and a console game can be behind the PC one."""
+        return ()
+
+    # ---- accounts -----------------------------------------------------------
 
     def rebind(self, save: Save, target: Account) -> Save:
         """Rewrite any account ID stored inside a save. Default: nothing to do."""

@@ -10,7 +10,7 @@ from savebridge import cli, core, platforms
 from savebridge.games import SaveError, get_game
 from savebridge.games import kh1525 as k
 from savebridge.wgs import WgsStore
-from tests.helpers import empty_wgs
+from tests.helpers import empty_wgs, on_console
 
 GAME = get_game('kh1525')
 T = k.TITLES['recom']   # the smallest archive
@@ -69,6 +69,24 @@ class FormatTest(unittest.TestCase):
         a = archive(T, ['BISLPM-66676COM-01', 'BISLPM-66676COM-02'])
         template = steam_file(T, archive(T, ['BISLPM-66676COM-05']), hide_entry0=False)
         self.assertEqual(k.steam_unpack(T, k.steam_pack(T, a, template), 'x'), a)
+
+
+class PlayStationTest(unittest.TestCase):
+    def test_sizes(self):
+        # As documented for PS4, and as Steam and Xbox really have them.
+        self.assertEqual({t.key: t.ps4_size for t in k.TITLES.values()},
+                         {'kh1': 0x11CD800, 'recom': 0x16E000, 'kh2': 0x6A4C00})
+        self.assertEqual({t.key: len(k.ps4_unpack(t, bytes(t.ps4_size), '')) for t in k.TITLES.values()},
+                         {'kh1': 18_718_720, 'recom': 1_524_736, 'kh2': 6_991_872})
+
+    def test_the_table_has_smaller_entries(self):
+        a = archive(T, ['BISLPM-66676COM-01', 'BISLPM-66676COM-SYS'])
+        table = b''.join(a[i * k.ENTRY:i * k.ENTRY + 0x58] for i in range(T.entries))
+        ps4 = (table + a[T.table:T.table + T.entries * T.stride]).ljust(0x16E000, b'\0')
+        console = on_console('CUSA05933', 'RECOM', {'ReCOM.dat': ps4, 'other': b'x'})
+        [save] = GAME.decode_console(console)
+        self.assertEqual((save.key, save.parts['Archive']), ('recom', a))
+        self.assertEqual(GAME.encode_console(save, console), {'ReCOM.dat': ps4})
 
 
 class EndToEndTest(unittest.TestCase):

@@ -11,7 +11,7 @@ from savebridge.games import SaveError, get_game
 from savebridge.games import control_resonant as ctl
 from savebridge.platforms import SteamAccount
 from savebridge.wgs import NO_CLOUD_BLOB, WgsStore, guid_dir, parse_manifest
-from tests.helpers import empty_wgs
+from tests.helpers import empty_wgs, on_console
 
 GAME = get_game('control-resonant')
 ME = 76561198000000001
@@ -51,6 +51,20 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(GAME.identify(b'\x15raw', 'remote/preferences_data').key, 'preferences')
         self.assertIsNone(GAME.identify(rmdb(b'x'), 'remote/steam_autocloud.vdf'))
         self.assertIsNone(GAME.identify(b'not rmdb', 'remote/slot-0_auto-3-player'))
+
+
+class PlayStationTest(unittest.TestCase):
+    def test_the_same_names_as_on_xbox(self):
+        parts = save_point('auto-1', 1790000000)
+        console = on_console('PPSA34547', 'slot-0', parts | save_point('auto-7', 1780000000))
+        [save] = GAME.decode_console(console)
+        self.assertEqual((save.key, len(save.parts)), ('slot-0', 8))
+        incoming = GAME._save('slot-0', parts, 'here')
+        gone = dict.fromkeys(save_point('auto-7', 0))
+        self.assertEqual(GAME.encode_console(incoming, console), parts | gone)      # no mixed playthroughs
+        self.assertEqual(GAME.decode_console(on_console('PPSA34547', 'achievements', {'data': b'x'})), [])
+        with self.assertRaisesRegex(SaveError, 'auto-1-header: checksum'):
+            GAME.decode_console(on_console('PPSA34547', 'slot-0', {'auto-1-header': header(1)[:-1] + b'!'}))
 
 
 class EndToEndTest(unittest.TestCase):

@@ -10,7 +10,7 @@ from savebridge.games import SaveError, get_game
 from savebridge.games import ff7_remake as ff7
 from savebridge.platforms import SteamAccount
 from savebridge.wgs import WgsStore
-from tests.helpers import empty_wgs
+from tests.helpers import empty_wgs, on_console
 
 GAME = get_game('ff7-remake')
 ME = 76561198000000001
@@ -46,6 +46,26 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(GAME.identify(raw, 'dl/FF7/ff7remake007.sav').parts['Data'], raw)
         self.assertEqual(GAME.identify(ff7.wrap(raw), 'wgs/ff7remake003/Data').parts['Data'], raw)
         self.assertIsNone(GAME.identify(raw, 'dl/FF7R/ff7rebirth001.sav'))
+
+
+class PlayStationTest(unittest.TestCase):
+    def raw(self, version: int, size: int = 4096) -> bytes:
+        raw = bytearray(raw_save(b'p').ljust(size, b'\0'))
+        struct.pack_into('<I', raw, 0x20, version)
+        return bytes(raw)
+
+    def test_the_same_bytes_without_an_extension(self):
+        for game, name, title_id, version in ((GAME, 'ff7remake003', 'CUSA07211', 7), (GAME, 'ff7remakeplus001', 'PPSA01903', 7),
+                                              (get_game('ff7-rebirth'), 'ff7rebirth012', 'PPSA08666', 14)):
+            with mock.patch.object(type(game), 'slot_size', 4096):
+                raw = self.raw(version)
+                console = on_console(title_id, name, {name: raw})
+                [save] = game.decode_console(console)
+                self.assertEqual((save.key, save.parts), (name, {'Data': raw}))
+                self.assertEqual(game.encode_console(save, console), {name: raw})
+                for bad, why in ((self.raw(version + 1), 'another version'), (raw + b'\0', 'not the size')):
+                    with self.assertRaisesRegex(SaveError, why):
+                        game.decode_console(on_console(title_id, name, {name: bad}))
 
 
 class EndToEndTest(unittest.TestCase):

@@ -6,6 +6,7 @@ import struct
 import uuid
 from pathlib import Path
 
+from savebridge.consoles import ConsoleSave
 from savebridge.wgs import Index
 
 
@@ -65,6 +66,14 @@ def dah_options(tags: list[str], last_used: str = 'DevAutoSave_0', res: int = 19
                 str_prop('m_strLastUsedSavegame', last_used)
                 + prop('m_iAAQuality', 'IntProperty', struct.pack('<i', res))
                 + tags_prop('m_profileUnlockTags', tags))
+
+
+def on_console(title_id: str, name: str, files: dict[str, bytes], **more) -> ConsoleSave:
+    """A save on a PlayStation, the way consoles.find() returns it."""
+    def reader(data: bytes):
+        return lambda limit=-1: data if limit < 0 else data[:limit]
+    return ConsoleSave('ps5' if title_id.startswith('PPSA') else 'ps4', title_id, name, place=f'sdimg_{name}',
+                       files={n: reader(data) for n, data in files.items()}, **more)
 
 
 def empty_wgs(root: Path, xuid: int = 0x0009000001234567) -> Path:

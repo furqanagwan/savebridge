@@ -14,11 +14,17 @@ playline. Newer builds load older saves. Profiles/settings are left alone.
 Downloads often hold hundreds of saves; only the ones asked for (--only / the
 newest by default) need to go across, which also keeps the Xbox cloud quota in
 check.
+
+PS5 has a console save per playthrough, also called playline<N>, with the same .whs
+files. Only their end differs: '0XBP', then on PC the MD5 of the whole file (with
+these 16 bytes as zeros), then 44 zeros. PS5 leaves the MD5 out. As documented by
+Patronini/SaveSmith.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import os
 import re
 import struct
@@ -28,6 +34,8 @@ from ..platforms import Account
 from .base import Game, ReadResult, Save, SaveError
 
 PLAYLINE = re.compile(r'playline(\d+)')
+TRAILER = b'0XBP'
+ZEROS = 44
 
 
 def description(data: bytes) -> str:
@@ -47,6 +55,20 @@ def attr(desc: str, name: str) -> str | None:
 
 def newest_first(parts: dict[str, bytes]) -> list[str]:
     return sorted(parts, key=lambda n: int(attr(description(parts[n]), 'SaveId') or 0), reverse=True)
+
+
+def to_pc(data: bytes) -> bytes:
+    """A PS5 save with the MD5 that the PC game checks. Any other file stays as it is."""
+    if data[-ZEROS - 20:-ZEROS - 16] == TRAILER or data[-ZEROS - 4:-ZEROS] != TRAILER:
+        return data
+    body, zeros = data[:-ZEROS], data[-ZEROS:]
+    return body + hashlib.md5(body + bytes(16) + zeros).digest() + zeros
+
+
+def to_ps5(data: bytes, name: str) -> bytes:
+    if data[-ZEROS - 20:-ZEROS - 16] != TRAILER:
+        raise SaveError(f'{name}: ends in a way savebridge doesn\'t know, so it can\'t go to a PS5')
+    return data[:-ZEROS - 16] + data[-ZEROS:]
 
 
 class Kcd2(Game):
@@ -97,6 +119,10 @@ class Kcd2(Game):
             tmp = d / f'{name}.savebridge-tmp'
             tmp.write_bytes(data)
             os.replace(tmp, d / name)
+        # A playthrough is replaced as a whole, as on Xbox. The files of another one would mix with it.
+        for p in d.glob('*.whs'):
+            if p.name not in save.parts:
+                p.unlink()
 
     # ---- Xbox -------------------------------------------------------------------
 
@@ -119,6 +145,39 @@ class Kcd2(Game):
     def encode_xbox(self, save: Save) -> dict[str, bytes]:
         return dict(save.parts)
 
+    # ---- PlayStation ------------------------------------------------------------
+
+    playstation = ('PPSA21704', 'PPSA21705', 'PPSA21881')
+
+    def decode_console(self, console) -> list[Save]:
+        if not PLAYLINE.fullmatch(console.name):
+            return []           # 'profiles' holds the settings
+        parts = {n: to_pc(console.read(n)) for n in console.files if n.endswith('.whs')}
+        return [self._save(console.name, parts, console.place)] if parts else []
+
+    def for_console(self, save: Save, console) -> Save:
+        """As many of the newest saves as fit: a console save has much less room than a PC."""
+        names, fits, left = newest_first(save.parts), [], console.free()
+        if left is not None:
+            left += sum(console.takes(console.read(n)) for n in console.files if n.endswith('.whs'))
+        for name in names:
+            if left is not None:
+                left -= console.takes(to_ps5(save.parts[name], name))
+                if fits and left < 0:
+                    console.notes.append(f'{save.key}: your console has room for the newest {len(fits)} of its '
+                                         f'{len(names)} saves')
+                    break
+            fits.append(name)
+        return self._save(save.key, {n: save.parts[n] for n in fits}, save.source)
+
+    def encode_console(self, save: Save, console) -> dict[str, bytes | None]:
+        old = dict.fromkeys(n for n in console.files if n.endswith('.whs'))
+        return old | {n: to_ps5(data, n) for n, data in save.parts.items()}
+
+    def made_with(self, save: Save) -> tuple[int, ...]:
+        build = attr(description(save.parts[newest_first(save.parts)[0]]), 'BuildInfo') or ''
+        return tuple(int(n) for n in build.partition('-')[0].split('.') if n.isdigit())
+
     # ---- importing --------------------------------------------------------------
 
     def identify(self, data: bytes, name: str, strict: bool = True) -> Save | None:
@@ -128,7 +187,7 @@ class Kcd2(Game):
         description(data)
         m = PLAYLINE.search(folder.rpartition('/')[2]) or PLAYLINE.search(folder)
         key = f'playline{m.group(1)}' if m else 'playline0'
-        return Save(key, {filename: data}, folder)
+        return Save(key, {filename: to_pc(data)}, folder)
 
     def collect(self, found: list[Save]) -> ReadResult:
         parts: dict[str, dict[str, bytes]] = {}
