@@ -358,12 +358,23 @@ impl Notice {
 pub struct NoticeBar {
     id: SharedString,
     notice: Notice,
+    action: Option<Button>,
     on_close: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
 }
 
 impl NoticeBar {
     pub fn new(id: impl Into<SharedString>, notice: Notice) -> Self {
-        Self { id: id.into(), notice, on_close: None }
+        Self { id: id.into(), notice, action: None, on_close: None }
+    }
+
+    /// A button for what the user probably wants to do next.
+    pub fn action(
+        mut self,
+        label: impl Into<SharedString>,
+        act: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.action = Some(Button::new(format!("{} action", self.id)).label(label).small().on_click(act));
+        self
     }
 
     pub fn on_close(mut self, close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
@@ -404,6 +415,7 @@ impl RenderOnce for NoticeBar {
                     .when(!title.is_empty(), |body| body.child(strong(title)))
                     .when(!message.is_empty(), |body| body.child(soft(message))),
             )
+            .children(self.action)
             .children(self.on_close.map(|close| {
                 Button::new(format!("{} close", self.id)).icon(icon::CLOSE).name("Dismiss").quiet().small().on_click(close)
             }))

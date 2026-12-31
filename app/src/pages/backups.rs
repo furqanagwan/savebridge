@@ -12,7 +12,7 @@ use crate::{
         library::Library,
         models::{Backup, size_text},
         settings,
-        writes::preview_and_run,
+        writes::{BACKED_UP, preview_and_run},
     },
     theme::icon,
 };
@@ -56,7 +56,7 @@ impl BackupsPage {
         let game = backup.game.clone();
         self.result = None;
         self.restoring = Some(cx.spawn_in(window, async move |this, cx| {
-            let written = preview_and_run(args, question.into(), "Restore", cx).await;
+            let written = preview_and_run(args, question.into(), "Restore", BACKED_UP, cx).await;
             this.update(cx, |page, cx| {
                 page.restoring = None;
                 page.result = written.notice;

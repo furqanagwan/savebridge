@@ -3,7 +3,7 @@
 mod actions;
 mod tabs;
 
-use std::{cmp::Ordering, collections::BTreeSet};
+use std::{cmp::Ordering, collections::BTreeSet, path::PathBuf};
 
 use gpui::{
     App, AppContext, AsyncApp, Context, Entity, IntoElement, ObjectFit, ParentElement, Pixels, SharedString, Styled, Task,
@@ -15,7 +15,7 @@ use super::{Loaded, Page, frame};
 use crate::{
     controls::{Button, MenuButton, Notice, NoticeBar, Scroller, Tabs, TextInput, art, busy, chip, heading, soft},
     services::{
-        cli,
+        cli, desktop,
         library::{Game, Library},
         local_time::LocalTime,
         models::{Accounts, Backup, CommunitySave, Listing, Readiness, SaveInfo, Status, Store},
@@ -56,11 +56,15 @@ struct SaveRow {
 }
 
 impl SaveRow {
-    fn made(&self, store: Store) -> Option<LocalTime> {
+    fn copy(&self, store: Store) -> Option<&SaveInfo> {
         match store {
-            Store::Steam => self.steam.as_ref()?.created,
-            Store::Xbox => self.xbox.as_ref()?.created,
+            Store::Steam => self.steam.as_ref(),
+            Store::Xbox => self.xbox.as_ref(),
         }
+    }
+
+    fn made(&self, store: Store) -> Option<LocalTime> {
+        self.copy(store)?.created
     }
 
     /// The store that has the newer copy, if both have one.
@@ -109,6 +113,8 @@ pub struct GamePage {
     slots: Entity<TextInput>,
     working: Option<Task<()>>,
     result: Option<Notice>,
+    /// The folder with what the last job made, if it isn't one of the game's.
+    made: Option<PathBuf>,
     details: SharedString,
 
     community: Loaded<Vec<CommunitySave>>,
@@ -145,6 +151,7 @@ impl GamePage {
             slots: cx.new(|cx| TextInput::new("Move slots while copying", "For example 0:1 puts save 0 into slot 1", cx)),
             working: None,
             result: None,
+            made: None,
             details: SharedString::default(),
             community: Loaded::default(),
             played: Loaded::default(),
@@ -253,6 +260,9 @@ impl GamePage {
         let width = window.viewport_size().width;
         let scrolled = self.page.scrolled();
         let strength = (1. - scrolled / px(360.)).clamp(0., 1.);
+        // Every layer fades on its own, so the shades stay until the picture is almost gone.
+        // Otherwise its edges would show through them.
+        let shade = (strength * 6.).min(1.);
         let across = linear_gradient(
             90.,
             linear_color_stop(theme::background(0.95), 0.18),
@@ -269,14 +279,13 @@ impl GamePage {
             .left_0()
             .w_full()
             .h(HEIGHT)
-            .opacity(strength)
             .children(art(game.hero(), size(width, HEIGHT), ObjectFit::Cover).map(|art| {
                 div()
                     .absolute()
                     .inset_0()
-                    .child(art)
-                    .child(div().absolute().inset_0().bg(across))
-                    .child(div().absolute().inset_0().bottom(px(-1.)).bg(down))
+                    .child(div().size_full().opacity(strength).child(art))
+                    .child(div().absolute().inset_0().opacity(shade).bg(across))
+                    .child(div().absolute().inset_0().bottom(px(-1.)).opacity(shade).bg(down))
             }))
     }
 
@@ -336,6 +345,21 @@ impl GamePage {
                 );
             }
         }
+        let mut to_console = MenuButton::new("playstation", "Copy to PlayStation")
+            .label("Copy to PlayStation")
+            .icon(icon::GAME)
+            .large();
+        for source in [Store::Steam, Store::Xbox] {
+            for (what, folder, glyph) in [("folder", true, icon::FOLDER), ("ZIP", false, icon::FILE)] {
+                let page = cx.entity();
+                to_console = to_console.item(
+                    format!("{} saves into an exported {what}…", source.name()),
+                    glyph,
+                    self.rows.iter().any(|row| row.copy(source).is_some()),
+                    move |window, cx| page.update(cx, |page, cx| page.to_playstation(source, folder, window, cx)),
+                );
+            }
+        }
         let inspect = |folder: bool| {
             let page = cx.entity();
             move |window: &mut Window, cx: &mut App| page.update(cx, |page, cx| page.inspect(folder, window, cx))
@@ -356,6 +380,7 @@ impl GamePage {
             .pt_2()
             .when(!self.one_folder, |buttons| buttons.child(copy(Store::Steam, cx)).child(copy(Store::Xbox, cx)))
             .child(imports.disabled(!idle))
+            .when(game.info.consoles().is_some(), |buttons| buttons.child(to_console.disabled(!idle)))
             .child(more)
             .map(|buttons| match (idle, &self.reading) {
                 (false, _) => buttons.child(busy("Working…").into_any_element()),
@@ -416,10 +441,13 @@ impl Render for GamePage {
             cx.processor(|page: &mut Self, index: usize, _, cx| page.open_tab(GameTab::ALL[index], cx)),
         );
         let result = self.result.clone().map(|notice| {
-            NoticeBar::new("result", notice).on_close(cx.listener(|page, _, _, cx| {
+            let bar = NoticeBar::new("result", notice).on_close(cx.listener(|page, _, _, cx| {
                 page.result = None;
                 cx.notify();
-            }))
+            }));
+            bar.when_some(self.made.clone(), |bar, folder| {
+                bar.action("Open folder", move |_, _, cx| desktop::open_folder(&folder, cx))
+            })
         });
         let body = match self.tab {
             GameTab::Saves => self.saves_tab(game, window, cx).into_any_element(),

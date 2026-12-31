@@ -18,14 +18,16 @@ pub fn focus_target(
 }
 
 pub fn focus_target_with(control: Stateful<Div>, handle: &FocusHandle) -> Stateful<Div> {
+    // Screen readers expand and collapse what can be opened, and click everything else.
+    let presses = [AccessibleAction::Click, AccessibleAction::Expand, AccessibleAction::Collapse];
+    let control = presses.into_iter().fold(control, |control, action| {
+        let handle = handle.clone();
+        control.on_a11y_action(action, move |_, window, cx| focus::press(&handle, window, cx))
+    });
     control
         .relative()
         .track_focus(handle)
         .focus_visible(|style| style.shadow(theme::focus_ring()))
-        .on_a11y_action(AccessibleAction::Click, {
-            let handle = handle.clone();
-            move |_, window, cx| focus::press(&handle, window, cx)
-        })
         .child(focus::marker(handle))
 }
 

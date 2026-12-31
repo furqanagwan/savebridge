@@ -14,6 +14,9 @@ pub struct GameInfo {
     pub steam_app_id: Option<u64>,
     #[serde(default)]
     pub xbox_package: Option<String>,
+    /// The consoles whose saves can be converted: "ps4", "ps5".
+    #[serde(default)]
+    pub playstation: Vec<String>,
     #[serde(default)]
     pub verified: Vec<String>,
     #[serde(default)]
@@ -44,6 +47,12 @@ impl GameInfo {
             (_, Some(note)) if note.contains("partly") => Status::Partly,
             _ => Status::Verified,
         }
+    }
+
+    /// Such as "PS4 and PS5", if saves can cross over from there.
+    pub fn consoles(&self) -> Option<String> {
+        let names: Vec<String> = self.playstation.iter().map(|name| name.to_uppercase()).collect();
+        (!names.is_empty()).then(|| names.join(" and "))
     }
 }
 
@@ -156,11 +165,13 @@ pub struct Changes {
     pub warnings: Vec<String>,
     pub saves: Vec<Change>,
     pub backup: Option<String>,
+    /// The files that change in a PlayStation export.
+    pub files: Vec<String>,
     /// What the user should know or do afterwards.
     pub next: Vec<String>,
 }
 
-/// One account's saves in one store.
+/// One account's saves in one store, or a copy of a PlayStation export.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Place {
@@ -187,16 +198,23 @@ impl Place {
         // The converter puts the folder's name behind an Xbox profile.
         let profile = self.account.split(" (").next().unwrap_or_default();
         match self.store.as_str() {
+            _ if self.is_export() => format!("{saves} save{plural} into a copy of your {} export", self.name()),
             _ if self.account.starts_with("this PC") => format!("{saves} save{plural} into {} on this PC", self.name()),
             "xbox" => format!("{saves} save{plural} into {}, profile {profile}", self.name()),
             _ => format!("{saves} save{plural} into {}, account {}", self.name(), self.account),
         }
     }
 
+    pub fn is_export(&self) -> bool {
+        self.store.starts_with("ps")
+    }
+
     fn name(&self) -> &str {
         match self.store.as_str() {
             "steam" => "Steam",
             "xbox" => "Xbox",
+            "ps4" => "PlayStation 4",
+            "ps5" => "PlayStation 5",
             other => other,
         }
     }
@@ -224,6 +242,7 @@ impl Changes {
             let replaced = save.replaces.as_ref().map(|old| format!(", replaces {old}")).unwrap_or_default();
             lines.push(format!("{}: {}, from {}{replaced}", save.key, save.text, save.source));
         }
+        lines.extend(self.files.iter().map(|file| format!("Changed file: {file}")));
         lines.extend(self.backup.as_ref().map(|path| format!("Backup: {path}")));
         lines.extend(self.next.iter().cloned());
         lines.join("\n")
@@ -446,6 +465,16 @@ mod tests {
     }
 
     #[test]
+    fn consoles_are_named() {
+        let consoles = |names: &[&str]| {
+            GameInfo { playstation: names.iter().map(|name| name.to_string()).collect(), ..GameInfo::default() }.consoles()
+        };
+        assert_eq!(consoles(&[]), None);
+        assert_eq!(consoles(&["ps5"]).unwrap(), "PS5");
+        assert_eq!(consoles(&["ps4", "ps5"]).unwrap(), "PS4 and PS5");
+    }
+
+    #[test]
     fn readiness_lists_each_step_once() {
         let report: Readiness = serde_json::from_str(
             r#"{"ready": false, "checks": [
@@ -480,6 +509,7 @@ mod tests {
         assert_eq!(changes.target.as_ref().unwrap().describe(2), "2 saves into Xbox, profile 2533274800000000");
         assert_eq!(place("steam", "765 (me)").describe(1), "1 save into Steam, account 765 (me)");
         assert_eq!(place("xbox", "this PC (shared)").describe(1), "1 save into Xbox on this PC");
+        assert_eq!(place("ps5", "a copy").describe(1), "1 save into a copy of your PlayStation 5 export");
         assert_eq!(changes.older().unwrap(), "One save is older than the one it replaces.");
         assert_eq!(Changes::default().older(), None);
         assert_eq!(

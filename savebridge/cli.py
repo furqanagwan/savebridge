@@ -181,7 +181,7 @@ def _to_playstation(game: Game, saves: list[Save], args, report: _Report) -> int
     if not saves:
         return report.nothing('Nothing to copy.')
     out = Path(args.out) if args.out else consoles.beside(Path(args.into))
-    report.data['target'] = {'store': export.platform, 'account': None, 'path': str(out)}
+    report.data['target'] = {'store': export.platform, 'account': 'a copy of your export', 'path': str(out)}
     report.say(f'\nInto a copy of your {export} export\n  {out}\n')
     saves, notes = export.prepare(saves)
     changes = export.changes(saves)
@@ -343,7 +343,7 @@ def cmd_export(args) -> int:
         report.say(f'From {src}\n  {src.path}')
         return _to_playstation(game, saves, args, report)
     out = Path(args.out)
-    report.data['target'] = {'store': 'folder', 'account': None, 'path': str(out)}
+    report.data['target'] = {'store': 'folder', 'account': 'loose files', 'path': str(out)}
     report.data['saves'] = [{'key': s.key, 'text': game.describe(s), 'source': s.source,
                              'replaces': None, 'older': False} for s in saves]
     for s in saves:

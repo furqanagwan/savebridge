@@ -50,6 +50,9 @@ impl GamePage {
             })
             .children(missing)
             .child(self.save_table(window, cx))
+            .children(game.info.consoles().map(|consoles| {
+                Expander::new(format!("{consoles} saves"), playstation_help())
+            }))
             .child(Expander::new("Options", self.options(cx)))
             .child(Expander::new("Details", self.details_view()))
     }
@@ -159,13 +162,9 @@ impl GamePage {
     fn save_row(&self, index: usize, save: &SaveRow, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let picked = self.selected.contains(&save.key);
         let newer = save.newer();
-        let copy = |store: Store| match store {
-            Store::Steam => save.steam.as_ref(),
-            Store::Xbox => save.xbox.as_ref(),
-        };
         let cell = |store: Store| {
             let cell = div().flex().items_center().gap_2().flex_1().min_w_0();
-            match copy(store) {
+            match save.copy(store) {
                 None => cell.child(soft("—")),
                 Some(info) if newer == Some(store.other()) => cell.child(soft(info.text.clone()).min_w_0()),
                 Some(info) => cell
@@ -173,7 +172,7 @@ impl GamePage {
                     .when(newer == Some(store), |cell| cell.child(chip("Newer", theme::GREEN))),
             }
         };
-        let spoken = |store: Store| match copy(store) {
+        let spoken = |store: Store| match save.copy(store) {
             None => "none".to_string(),
             Some(info) => format!("{}{}", info.text, if newer == Some(store) { ", newer" } else { "" }),
         };
@@ -428,6 +427,31 @@ impl GamePage {
             .when(self.backups.busy() && self.backups.value.is_none(), |tab| tab.child(busy("Loading…")))
             .child(list)
     }
+}
+
+fn playstation_help() -> Div {
+    let part = |title: &'static str, text: &'static str| {
+        div().flex().flex_col().gap_1().max_w(px(820.)).child(strong(title)).child(soft(text))
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_4()
+        .child(part(
+            "From PlayStation",
+            "Export the save decrypted with a save tool on the console: Garlic SaveMgr or Flan Saves on PS5, Apollo Save \
+             Tool on PS4. They need a jailbroken console. Then choose Import a save and pick the folder or ZIP.",
+        ))
+        .child(part(
+            "To PlayStation",
+            "Choose Copy to PlayStation and pick such an export of this game. Your saves go into a copy of it, for the \
+             save tool to put back on the console. Only saves that the console itself has made can be filled.",
+        ))
+        .child(part(
+            "This is new",
+            "The files are converted the way others have documented them, but nobody has confirmed yet that the game \
+             loads them. Keep your export, and please report on GitHub how it went.",
+        ))
 }
 
 /// Where one store has the game and its saves.

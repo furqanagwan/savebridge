@@ -10,7 +10,7 @@ use crate::{
     services::{
         cli, desktop,
         models::{Backup, Download, Readiness, Store},
-        writes::{Written, preview_and_run},
+        writes::{BACKED_UP, Written, preview_and_run},
     },
     shell::{self, Body, Question},
 };
@@ -63,6 +63,19 @@ impl GamePage {
         });
     }
 
+    /// Puts the saves of a store into a copy of the player's own PlayStation export.
+    pub(super) fn to_playstation(&mut self, source: Store, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
+        const NOTE: &str = "Your export stays as it is. The copy goes into a new folder next to it.";
+        let options = self.write_options(cx);
+        self.work(window, cx, async move |page, cx| {
+            let export = pick(folder, cx).await?.display().to_string();
+            let words = ["export", &page.id, "--from", source.id(), "--into", &export];
+            let args = words.into_iter().map(String::from).chain(options).collect();
+            let question = format!("Copy {} saves to PlayStation?", source.name());
+            Some(preview_and_run(args, question.into(), "Write", NOTE, cx).await)
+        });
+    }
+
     pub(super) fn import_shared(&mut self, save: String, target: Store, window: &mut Window, cx: &mut Context<Self>) {
         self.work(window, cx, async move |page, cx| {
             let download = match ask::<Download, _>(["community", "get", &save], &[], cx).await {
@@ -79,7 +92,9 @@ impl GamePage {
     pub(super) fn restore(&mut self, backup: &Backup, window: &mut Window, cx: &mut Context<Self>) {
         let args = vec!["restore".to_string(), self.id.to_string(), backup.name.clone()];
         let question = format!("Restore the {} saves from {}?", backup.store().name(), backup.time);
-        self.work(window, cx, async move |_, cx| Some(preview_and_run(args, question.into(), "Restore", cx).await));
+        self.work(window, cx, async move |_, cx| {
+            Some(preview_and_run(args, question.into(), "Restore", BACKED_UP, cx).await)
+        });
     }
 
     /// Shows what the converter makes of a file, without writing anything.
@@ -141,6 +156,7 @@ impl GamePage {
             self.open_tab(self.tab, cx);
         }
         self.result = written.notice;
+        self.made = written.folder;
         self.page.to_top();
     }
 }
@@ -163,11 +179,10 @@ impl Job {
         Some(match check {
             Err(e) => Written::failed("Couldn't check what this needs", e),
             Ok(readiness) if !readiness.ready => Written {
-                done: false,
                 notice: Some(Notice::new(Severity::Warning, "This needs something first", readiness.steps())),
-                log: String::new(),
+                ..Written::default()
             },
-            Ok(_) => preview_and_run(plan.args, plan.question.into(), "Write", cx).await,
+            Ok(_) => preview_and_run(plan.args, plan.question.into(), "Write", BACKED_UP, cx).await,
         })
     }
 }
