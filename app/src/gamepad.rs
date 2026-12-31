@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{App, Global, KeyDownEvent, KeyUpEvent, Keystroke, PlatformInput, Window, px};
+use gpui::{App, Global, Window, px};
 use windows::Win32::{
     Foundation::ERROR_SUCCESS,
     UI::Input::XboxController::{
@@ -81,15 +81,15 @@ impl Pad {
 
         for (button, key) in BUTTONS {
             if now.wButtons.contains(button) && !before.wButtons.contains(button) {
-                press(key, window, cx);
+                focus::press_key(key, window, cx);
             }
         }
         let pulled = |trigger: u8, before: u8| trigger > 120 && before <= 120;
         if pulled(now.bLeftTrigger, before.bLeftTrigger) {
-            press("pageup", window, cx);
+            focus::press_key("pageup", window, cx);
         }
         if pulled(now.bRightTrigger, before.bRightTrigger) {
-            press("pagedown", window, cx);
+            focus::press_key("pagedown", window, cx);
         }
 
         // D-pad or left stick: one step, then more while it is held.
@@ -97,13 +97,13 @@ impl Pad {
         if direction != self::direction(&before) {
             self.repeat_at = direction.map(|_| Instant::now() + FIRST_REPEAT);
             if let Some(key) = direction {
-                press(key, window, cx);
+                focus::press_key(key, window, cx);
             }
         } else if let (Some(key), Some(at)) = (direction, self.repeat_at)
             && Instant::now() >= at
         {
             self.repeat_at = Some(Instant::now() + REPEAT);
-            press(key, window, cx);
+            focus::press_key(key, window, cx);
         }
 
         let stick = now.sThumbRY as f32;
@@ -139,16 +139,10 @@ fn direction(pad: &XINPUT_GAMEPAD) -> Option<&'static str> {
     }
 }
 
-/// As if the key was pressed and released on the keyboard. Buttons need both.
-fn press(key: &'static str, window: &mut Window, cx: &mut App) {
-    let Ok(keystroke) = Keystroke::parse(key) else { return };
-    let down = KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false };
-    window.dispatch_event(PlatformInput::KeyDown(down), cx);
-    window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
-}
-
 #[cfg(test)]
 mod tests {
+    use gpui::Keystroke;
+
     use super::*;
 
     #[test]

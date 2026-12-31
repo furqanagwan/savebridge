@@ -38,6 +38,8 @@ pub const GREEN: u32 = 0x007738;
 pub const GREEN_HOVER: u32 = 0x008a42;
 pub const GREEN_PRESSED: u32 = 0x00602d;
 pub const GREEN_BORDER: u32 = 0x008746;
+/// Behind white text that asks for care.
+pub const AMBER: u32 = 0x7a4b00;
 /// Green that is still readable as text on the dark page.
 pub const GREEN_TEXT: u32 = 0x6cd694;
 

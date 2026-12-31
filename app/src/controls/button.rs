@@ -1,5 +1,5 @@
 use gpui::{
-    App, ClickEvent, Div, ElementId, FocusHandle, FontWeight, IntoElement, ParentElement, RenderOnce, Role,
+    AccessibleAction, App, ClickEvent, Div, ElementId, FocusHandle, FontWeight, IntoElement, ParentElement, RenderOnce, Role,
     SharedString, Stateful, Styled, Window, div, prelude::*, px, rgb,
 };
 
@@ -22,6 +22,10 @@ pub fn focus_target_with(control: Stateful<Div>, handle: &FocusHandle) -> Statef
         .relative()
         .track_focus(handle)
         .focus_visible(|style| style.shadow(theme::focus_ring()))
+        .on_a11y_action(AccessibleAction::Click, {
+            let handle = handle.clone();
+            move |_, window, cx| focus::press(&handle, window, cx)
+        })
         .child(focus::marker(handle))
 }
 

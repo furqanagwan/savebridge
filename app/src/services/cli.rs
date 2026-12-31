@@ -55,16 +55,14 @@ pub struct Run {
 }
 
 impl Run {
-    /// Everything it printed, for the details log.
-    pub fn text(&self) -> String {
-        format!("{}\n{}", self.output, self.error).trim().to_string()
-    }
-
-    /// The converter puts the reason for a failure in its last line.
+    /// Why it failed: what follows "error:", or else the last line, as in a Python traceback.
     pub fn reason(&self) -> String {
         let text = if self.error.is_empty() { &self.output } else { &self.error };
+        if let Some((_, reason)) = format!("\n{text}").split_once("\nerror: ") {
+            return reason.trim().to_string();
+        }
         let last = text.lines().rev().map(str::trim).find(|line| !line.is_empty());
-        last.map_or("Unknown error".into(), |line| line.replace("error: ", ""))
+        last.unwrap_or("Unknown error").to_string()
     }
 }
 
@@ -100,7 +98,7 @@ pub fn json<T: DeserializeOwned, S: AsRef<OsStr>>(args: &[S]) -> anyhow::Result<
     args.push(OsStr::new("--json"));
     let run = run(&args);
     if !run.ok {
-        bail!(run.text().replace("error: ", ""));
+        bail!(run.reason());
     }
     serde_json::from_str(&run.output).context("The converter returned something the app can't read")
 }
@@ -110,9 +108,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_reason_is_the_last_line_without_its_prefix() {
-        let run = Run { ok: false, output: "Checking".into(), error: "a warning\nerror: No saves found.\n\n".into() };
-        assert_eq!(run.reason(), "No saves found.");
+    fn the_reason_is_what_the_converter_says_went_wrong() {
+        let failed = |error: &str| Run { error: error.into(), ..Run::default() }.reason();
+        assert_eq!(failed("a warning\nerror: No saves found.\n\n"), "No saves found.");
+        assert_eq!(failed("error: Pick one:\n  this\n  that"), "Pick one:\n  this\n  that");
+        assert_eq!(failed("Traceback:\n  a line\nValueError: bad"), "ValueError: bad");
         assert_eq!(Run { output: "Only this".into(), ..Run::default() }.reason(), "Only this");
         assert_eq!(Run::default().reason(), "Unknown error");
     }

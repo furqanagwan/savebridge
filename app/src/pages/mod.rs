@@ -56,6 +56,11 @@ pub fn tiles<'a>(
     grid
 }
 
+/// What a screen reader says for a control that shows several texts.
+fn spoken(texts: &[&str]) -> String {
+    texts.iter().copied().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
 fn tile(game: &Game, detail: SharedString, width: Pixels, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
     let id = game.info.id.clone();
     let name = game.info.name.clone();
@@ -70,7 +75,7 @@ fn tile(game: &Game, detail: SharedString, width: Pixels, window: &mut Window, c
     let tile = div()
         .id(ElementId::Name(format!("game {id}").into()))
         .role(Role::Link)
-        .aria_label(format!("{name}, {state}, {detail}"))
+        .aria_label(spoken(&[&name, &state, &detail]))
         .flex()
         .flex_col()
         .flex_none()

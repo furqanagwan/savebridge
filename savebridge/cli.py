@@ -65,54 +65,104 @@ def _apply_slot_map(game: Game, saves: list[Save], spec: str | None) -> list[Sav
     return out
 
 
-def _print_plan(game: Game, saves: list[Save], dest: Target) -> None:
+def _emit(data) -> int:
+    print(json.dumps(data, indent=1, default=str))
+    return 0
+
+
+class _Report:
+    """What a command that writes is doing: told as it happens, or as JSON at the end (--json)."""
+
+    def __init__(self, args):
+        self.quiet = args.json
+        self.data = {'source': None, 'target': None, 'warnings': [], 'saves': [],
+                     'written': False, 'backup': None, 'next': []}
+
+    def say(self, text: str) -> None:
+        if not self.quiet:
+            print(text)
+
+    def warn(self, warnings: list[str]) -> None:
+        self.data['warnings'] += warnings
+        for w in warnings:
+            self.say(f'warning: {w}')
+
+    def store(self, end: str, target: Target) -> None:
+        """Where the saves come from ('source') or go to ('target')."""
+        self.data[end] = {'store': target.platform, 'account': str(target.account), 'path': str(target.path)}
+
+    def next(self, text: str) -> None:
+        """What the user should know or do afterwards."""
+        self.data['next'].append(text)
+        self.say(text)
+
+    def nothing(self, why: str) -> int:
+        """There is nothing to write. The reasons are in the warnings."""
+        if self.quiet:
+            raise SaveError('\n'.join([why, *self.data['warnings']]))
+        print(why)
+        return 1
+
+    def done(self) -> int:
+        return _emit(self.data) if self.quiet else 0
+
+
+def _changes(game: Game, saves: list[Save], dest: Target) -> list[dict]:
+    """What writing ``saves`` does to each save that is there now."""
     try:
         existing = dest.read().saves
     except (SaveError, WgsError, OSError):
         existing = {}
-    width = max([len(s.key) for s in saves] + [10])
+    out = []
     for s in saves:
-        print(f'  {s.key:<{width}}  {game.describe(s)}')
-        print(f'  {"":<{width}}  from {s.source}')
-        if s.key in existing:
-            print(f'  {"":<{width}}  replaces {game.describe(existing[s.key])}')
+        old = existing.get(s.key)
+        out.append({'key': s.key, 'text': game.describe(s), 'source': s.source,
+                    'replaces': game.describe(old) if old else None,
+                    # The mistake that hurts most: an old save over a newer one.
+                    'older': bool(old and s.created and old.created and s.created < old.created)})
+    return out
 
 
-def _write(game: Game, saves: list[Save], dest: Target, args, merge: bool = True) -> int:
+def _write(game: Game, saves: list[Save], dest: Target, args, report: _Report, merge: bool = True) -> int:
     if not saves:
-        print('Nothing to copy.')
-        return 1
-    print(f'\nInto {dest}\n  {dest.path}\n')
+        return report.nothing('Nothing to copy.')
+    report.store('target', dest)
+    report.say(f'\nInto {dest}\n  {dest.path}\n')
     saves = dest.prepare(saves) if merge else [game.rebind(s, dest.account) for s in saves]
-    _print_plan(game, saves, dest)
+    report.data['saves'] = changes = _changes(game, saves, dest)
+    width = max([len(c['key']) for c in changes] + [10])
+    for c in changes:
+        report.say(f'  {c["key"]:<{width}}  {c["text"]}')
+        report.say(f'  {"":<{width}}  from {c["source"]}')
+        if c['replaces']:
+            newer = ' (which is NEWER)' if c['older'] else ''
+            report.say(f'  {"":<{width}}  replaces {c["replaces"]}{newer}')
     if args.dry_run:
-        print('\nDry run: nothing written.')
-        return 0
+        report.say('\nDry run: nothing written.')
+        return report.done()
     if not args.force:
         ensure_game_closed(game)
     bak = backup_target(dest)
     if bak:
-        print(f'\nBacked up {dest.platform} saves to {bak}')
+        report.data['backup'] = str(bak)
+        report.say(f'\nBacked up {dest.platform} saves to {bak}')
     dest.write(saves)
     try:
         dest.verify(saves)
     except SaveError as e:
         raise SaveError(f'{e}; restore from {bak}') from None
-    print(f'Wrote and verified {len(saves)} save(s).')
+    report.data['written'] = True
+    report.say(f'Wrote and verified {len(saves)} save(s).')
     if dest.uses_wgs:
-        print('Open the game (or the Xbox app) online so the changes upload to the cloud.')
+        report.next('Open the game (or the Xbox app) online so the changes upload to the cloud.')
     elif dest.platform == 'xbox':
-        print("This game's Xbox saves are local to this PC; they don't sync to the cloud.")
+        report.next("This game's Xbox saves are local to this PC; they don't sync to the cloud.")
     else:
-        print('If Steam reports a cloud conflict on the next launch, keep the local files.')
-    return 0
+        report.next('If Steam reports a cloud conflict on the next launch, keep the local files.')
+    return report.done()
 
 
 # ---- commands ----------------------------------------------------------------
-
-def _emit(data) -> int:
-    print(json.dumps(data, indent=1, default=str))
-    return 0
 
 
 def _status(g: Game) -> str:
@@ -180,17 +230,18 @@ def cmd_list(args) -> int:
             tables[platform] = {}
             continue
         out[platform] = {'account': str(t.account), 'path': str(t.path), 'warnings': r.warnings,
-                         'saves': {k: game.describe(v) for k, v in
-                                   sorted(r.saves.items(), key=lambda kv: game.key_order(kv[0]))}}
+                         'saves': {k: {'text': game.describe(v),
+                                       'created': v.created.isoformat() if v.created else None}
+                                   for k, v in r.saves.items()}}
         tables[platform] = r.saves
         if args.json:
             continue
         print(f'{t}\n  {t.path}')
         for w in r.warnings:
             print(f'  warning: {w}')
-    if args.json:
-        return _emit(out)
     keys = sorted(set(tables['steam']) | set(tables['xbox']), key=game.key_order)
+    if args.json:
+        return _emit({'order': keys, **out})
     rows = [(k, *[game.describe(tables[p][k]) if k in tables[p] else '-' for p in ('steam', 'xbox')])
             for k in keys]
     w = [max([len(r[i]) for r in rows] + [len(h)]) for i, h in enumerate(('save', 'Steam', 'Xbox'))]
@@ -205,30 +256,31 @@ def cmd_convert(args) -> int:
     src_platform = 'steam' if args.direction == 'steam-to-xbox' else 'xbox'
     src = resolve(game, src_platform, args.steam_account, args.xbox_account)
     dest = resolve(game, _other(src_platform), args.steam_account, args.xbox_account)
+    report = _Report(args)
+    report.store('source', src)
     if src.path == dest.path:
-        print(f'{game.name} keeps Steam and Xbox saves in the same folder in the same '
-              f'format:\n  {src.path}\nBoth versions already see the same saves. To bring in '
-              f'saves from elsewhere use: savebridge import {game.id} <path> --to {dest.platform}')
-        return 0
+        report.store('target', dest)
+        report.next(f'{game.name} keeps Steam and Xbox saves in the same folder in the same '
+                    f'format:\n  {src.path}\nBoth versions already see the same saves. To bring in '
+                    f'saves from elsewhere use: savebridge import {game.id} <path> --to {dest.platform}')
+        return report.done()
     r = src.read()
-    for w in r.warnings:
-        print(f'warning: {w}')
-    print(f'From {src}\n  {src.path}')
+    report.warn(r.warnings)
+    report.say(f'From {src}\n  {src.path}')
     saves = _apply_slot_map(game, _pick_files(game, _select(game, r.saves, args), args), args.slot_map)
-    return _write(game, saves, dest, args)
+    return _write(game, saves, dest, args, report)
 
 
 def cmd_import(args) -> int:
     game = get_game(args.game)
     dest = resolve(game, args.to, args.steam_account, args.xbox_account)
+    report = _Report(args)
     r = scan(game, [long_path(Path(p)) for p in args.paths], strict=not args.ignore_checksum)
-    for w in r.warnings:
-        print(f'warning: {w}')
+    report.warn(r.warnings)
     if not r.saves:
-        print(f'No {game.name} saves found in the given paths.')
-        return 1
+        return report.nothing(f'No {game.name} saves found in the given paths.')
     saves = _apply_slot_map(game, _pick_files(game, _select(game, r.saves, args), args), args.slot_map)
-    return _write(game, saves, dest, args)
+    return _write(game, saves, dest, args, report)
 
 
 def cmd_export(args) -> int:
@@ -411,18 +463,17 @@ def cmd_restore(args) -> int:
     b = _pick_backup(game, args.backup)
     dest = backup_owner(game, b)
     r = read_backup(game, b)
-    for w in r.warnings:
-        print(f'warning: {w}')
-    print(f'Restoring the backup from {b.when:%Y-%m-%d %H:%M:%S}\n  {b.path}')
+    report = _Report(args)
+    report.warn(r.warnings)
+    report.say(f'Restoring the backup from {b.when:%Y-%m-%d %H:%M:%S}\n  {b.path}')
     saves = [r.saves[k] for k in sorted(r.saves, key=game.key_order)]
     try:
         extra = sorted(set(dest.read().saves) - set(r.saves), key=game.key_order)
     except (SaveError, WgsError, OSError):
         extra = []
-    rc = _write(game, saves, dest, args, merge=False)
-    if extra and not args.dry_run:
-        print(f'Not in the backup, left as they are: {", ".join(extra)}')
-    return rc
+    if extra:
+        report.next(f'Not in the backup, left as they are: {", ".join(extra)}')
+    return _write(game, saves, dest, args, report, merge=False)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -476,12 +527,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('paths', nargs='+', help='files, folders, ZIP archives or WGS stores')
     p.add_argument('--game', help='restrict recognition to one game (default: auto-detect)')
 
-    p = sub.add_parser('convert', parents=[accounts, choose, writing],
+    p = sub.add_parser('convert', parents=[accounts, choose, writing, as_json],
                        help="copy saves between this PC's Steam and Xbox accounts")
     p.add_argument('game')
     p.add_argument('direction', choices=['steam-to-xbox', 'xbox-to-steam'])
 
-    p = sub.add_parser('import', parents=[accounts, choose, writing],
+    p = sub.add_parser('import', parents=[accounts, choose, writing, as_json],
                        help='bring in save files from anywhere (another account, a download, a zip)')
     p.add_argument('game')
     p.add_argument('paths', nargs='+', help='files, folders or .zip archives')
@@ -527,7 +578,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser('backups', parents=[as_json], help='list the backups made before each write')
     p.add_argument('game', nargs='?')
 
-    p = sub.add_parser('restore', help='put a backup back (the current saves are backed up first)')
+    p = sub.add_parser('restore', parents=[as_json],
+                       help='put a backup back (the current saves are backed up first)')
     p.add_argument('game')
     p.add_argument('backup', nargs='?', help='backup file name (default: the newest)')
     p.add_argument('--dry-run', action='store_true', help='show the plan, write nothing')

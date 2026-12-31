@@ -1,17 +1,18 @@
-//! The window: title bar, dock, the open pages, dialogs, and what the keys do.
+//! The window: title bar, dock, the open pages, and what the keys do.
+
+mod dialog;
 
 use std::{collections::HashMap, rc::Rc};
 
-use futures::channel::oneshot;
 use gpui::{
-    AnyView, App, AsyncWindowContext, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Global,
+    AnyView, App, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Global,
     IntoElement, KeyBinding, MouseButton, NavigationDirection, ObjectFit, ParentElement, Pixels, Role, SharedString,
     Stateful, Styled, Subscription, WeakEntity, Window, WindowControlArea, actions, anchored, deferred, div, img,
     prelude::*, px, rgb, size,
 };
 
 use crate::{
-    controls::{Button, InputEvent, Scroller, TextInput, art, dock_background, focus_target, icon, label, mono, soft, subheading, tip},
+    controls::{self, Button, InputEvent, TextInput, art, dock_background, focus_target, icon, label, soft, tip},
     focus::{self, Direction},
     gamepad,
     pages::{
@@ -21,6 +22,9 @@ use crate::{
     services::{library::Library, settings::Settings, xbox_live::XboxLive},
     theme::{self, icon},
 };
+
+pub use dialog::{Body, Question, ask};
+use dialog::Asked;
 
 actions!(
     app,
@@ -112,26 +116,6 @@ impl Open {
     }
 }
 
-/// Something to read and agree to before it happens.
-pub struct Question {
-    pub title: SharedString,
-    /// What will be done, in the converter's own words.
-    pub text: SharedString,
-    pub note: SharedString,
-    pub confirm: SharedString,
-    pub cancel: SharedString,
-}
-
-struct Asked {
-    question: Question,
-    answer: Option<oneshot::Sender<bool>>,
-    scroller: Scroller,
-    focus: FocusHandle,
-    cancel: FocusHandle,
-    /// Gets focus back when the dialog closes.
-    before: Option<FocusHandle>,
-}
-
 /// How much room the dock takes, so that pages can start beside it.
 #[derive(Default)]
 struct DockOpen(bool);
@@ -160,15 +144,6 @@ pub fn open(section: Section, window: &Window, cx: &mut App) {
 
 pub fn open_game(id: SharedString, tab: GameTab, window: &Window, cx: &mut App) {
     later(window, cx, move |shell, window, cx| shell.go_to_game(id, tab, window, cx));
-}
-
-/// Shows a dialog. False when the user cancels or closes it.
-pub async fn ask(question: Question, cx: &mut AsyncWindowContext) -> bool {
-    let (answer, result) = oneshot::channel();
-    let shown = cx.update(|window, cx| {
-        later(window, cx, move |shell, window, cx| shell.show(question, answer, window, cx));
-    });
-    shown.is_ok() && result.await.unwrap_or(false)
 }
 
 pub struct Shell {
@@ -351,94 +326,6 @@ impl Shell {
         }
     }
 
-    // ---- dialogs -------------------------------------------------------------------------
-
-    fn show(&mut self, question: Question, answer: oneshot::Sender<bool>, window: &mut Window, cx: &mut Context<Self>) {
-        let asked = Asked {
-            question,
-            answer: Some(answer),
-            scroller: Scroller::new(cx),
-            focus: cx.focus_handle(),
-            cancel: cx.focus_handle(),
-            before: window.focused(cx),
-        };
-        window.focus(&asked.cancel, cx);
-        self.asked = Some(asked);
-        cx.notify();
-    }
-
-    fn answer(&mut self, yes: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(mut asked) = self.asked.take() else { return };
-        if let Some(answer) = asked.answer.take() {
-            answer.send(yes).ok();
-        }
-        window.focus(&asked.before.unwrap_or(self.focus.clone()), cx);
-        cx.notify();
-    }
-
-    fn dialog(&self, asked: &Asked, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let question = &asked.question;
-        let buttons = div()
-            .flex()
-            .flex_none()
-            .justify_end()
-            .gap_3()
-            .px_8()
-            .pb_6()
-            .pt_4()
-            .child(
-                Button::new("dialog cancel")
-                    .label(question.cancel.clone())
-                    .track(&asked.cancel)
-                    .on_click(cx.listener(|shell, _, window, cx| shell.answer(false, window, cx))),
-            )
-            .child(
-                Button::new("dialog confirm")
-                    .label(question.confirm.clone())
-                    .primary()
-                    .on_click(cx.listener(|shell, _, window, cx| shell.answer(true, window, cx))),
-            );
-        let panel = div()
-            .id("dialog")
-            .role(Role::Dialog)
-            .aria_label(question.title.clone())
-            .track_focus(&asked.focus)
-            .flex()
-            .flex_col()
-            .w(px(920.))
-            .max_w_full()
-            .max_h_full()
-            .rounded(theme::RADIUS_LARGE)
-            .bg(rgb(theme::PANEL))
-            .border_1()
-            .border_color(theme::white(0.08))
-            .shadow(theme::raised())
-            .child(focus::trap(&asked.focus))
-            .child(div().flex_none().px_8().pt_6().pb_3().child(subheading(question.title.clone())))
-            .child(
-                div().flex().flex_col().flex_auto().min_h_0().max_h(px(480.)).child(
-                    asked.scroller.show("dialog text", div().px_8().pb_2().child(mono(question.text.clone()))),
-                ),
-            )
-            .when(!question.note.is_empty(), |panel| {
-                let note = div().flex().flex_none().gap_3().px_8().pt_4();
-                panel.child(note.child(icon(icon::INFO).text_color(rgb(theme::INFO))).child(soft(question.note.clone())))
-            })
-            .child(buttons);
-        div()
-            .absolute()
-            .inset_0()
-            .bg(theme::scrim())
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p_8()
-            .pt(theme::TITLE_BAR + px(16.))
-            .child(div().absolute().top_0().left_0().right_0().h(theme::TITLE_BAR).window_control_area(WindowControlArea::Drag))
-            .child(panel)
-    }
-
     // ---- search ----------------------------------------------------------------------------
 
     fn search_event(&mut self, event: &InputEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -470,6 +357,7 @@ impl Shell {
         let mut list = div()
             .id("suggestions")
             .role(Role::ListBox)
+            .aria_label("Games")
             .occlude()
             .flex()
             .flex_col()
@@ -740,6 +628,7 @@ fn caption_buttons(window: &Window) -> impl IntoElement + use<> {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         focus::begin_frame(cx);
+        controls::begin_frame(cx);
         if self.settling {
             cx.on_next_frame(window, |shell, window, cx| shell.settle(window, cx));
         }

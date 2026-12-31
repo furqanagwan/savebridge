@@ -142,7 +142,7 @@ impl Render for LibraryPage {
 
         let filter = Filter::ALL.iter().position(|filter| *filter == self.filter).unwrap_or(0);
         let filters = Tabs::new(
-            "filter",
+            "Games to show",
             Filter::ALL.map(Filter::name),
             filter,
             cx.processor(|page: &mut Self, index: usize, _, cx| {

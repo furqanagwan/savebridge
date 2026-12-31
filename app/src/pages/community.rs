@@ -98,7 +98,7 @@ impl Page for CommunityPage {
 impl Render for CommunityPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let platforms = Tabs::new(
-            "platform",
+            "Platform",
             std::iter::once("All").chain(PLATFORMS.map(|(_, name, _)| name)),
             self.platform,
             cx.processor(|page: &mut Self, index: usize, _, cx| {

@@ -10,8 +10,8 @@ use std::{
 };
 
 use gpui::{
-    App, Bounds, ElementId, EntityId, FocusHandle, GlobalElementId, Global, IntoElement, Pixels, ScrollHandle,
-    Styled, Window, canvas, point, px,
+    App, Bounds, ElementId, EntityId, FocusHandle, Global, GlobalElementId, IntoElement, KeyDownEvent, KeyUpEvent,
+    Keystroke, Pixels, PlatformInput, ScrollHandle, Styled, Window, canvas, point, px,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,6 +150,21 @@ pub fn focus(target: &FocusHandle, window: &mut Window, cx: &mut App) {
         reveal(bounds, scroll, window, cx);
     }
     window.refresh();
+}
+
+/// As if the key was pressed and released on the keyboard. Buttons need both.
+pub fn press_key(key: &'static str, window: &mut Window, cx: &mut App) {
+    let Ok(keystroke) = Keystroke::parse(key) else { return };
+    let down = KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false };
+    window.dispatch_event(PlatformInput::KeyDown(down), cx);
+    window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+}
+
+/// Focuses a control and presses it, for screen readers. By itself, GPUI clicks at the
+/// control's centre, which misses one that is scrolled out of view or covered.
+pub fn press(target: &FocusHandle, window: &mut Window, cx: &mut App) {
+    focus(target, window, cx);
+    press_key("enter", window, cx);
 }
 
 /// True when focus is on a control that is on screen, so a direction has somewhere to start.

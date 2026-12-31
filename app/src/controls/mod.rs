@@ -12,11 +12,11 @@ pub use menu::{MenuButton, Select};
 pub use scroller::Scroller;
 pub use text_input::{InputEvent, TextInput, bind_keys as bind_input_keys};
 
-use std::{panic::Location, rc::Rc, time::Duration};
+use std::{collections::HashMap, panic::Location, rc::Rc, time::Duration};
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, FontWeight,
-    IntoElement, ParentElement, RenderOnce, Role, SharedString, Stateful, Styled, Text, Toggled, Window, div,
+    Animation, AnimationExt, AnyElement, AnyView, App, ClickEvent, Context, Div, ElementId, FontWeight, Global,
+    GlobalElementId, IntoElement, ParentElement, RenderOnce, Role, SharedString, Stateful, Styled, Text, Toggled, Window, div,
     linear_color_stop, linear_gradient, prelude::*, pulsating_between, px, relative, rgb,
 };
 
@@ -27,12 +27,44 @@ type Pick<T> = Rc<dyn Fn(T, &mut Window, &mut App)>;
 // ---- text --------------------------------------------------------------------------
 
 /// Text that screen readers can read, which plain strings in GPUI are not.
-/// They need an ID: where the text is written in the code, and what it says.
 #[track_caller]
 pub fn label(content: impl Into<SharedString>) -> Div {
-    let content = content.into();
-    let place = ElementId::CodeLocation(*Location::caller());
-    div().child(Text::new((place, content.clone()).into(), content))
+    div().child(Words { place: Location::caller(), content: content.into() })
+}
+
+/// The text of a label. Screen readers know it by an ID that nothing else may have:
+/// where it is written in the code, what it says, and which one it is of those that
+/// are the same in both, such as the two dates in a row of saves.
+#[derive(IntoElement)]
+struct Words {
+    place: &'static Location<'static>,
+    content: SharedString,
+}
+
+/// How often each label was used since the frame began.
+#[derive(Default)]
+struct Used(HashMap<GlobalElementId, usize>);
+
+impl Global for Used {}
+
+/// Call this before anything in a frame is drawn.
+pub fn begin_frame(cx: &mut App) {
+    cx.default_global::<Used>().0.clear();
+}
+
+impl RenderOnce for Words {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if self.content.is_empty() {
+            return Text::new_inaccessible(self.content);
+        }
+        let id = ElementId::from((ElementId::CodeLocation(*self.place), self.content.clone()));
+        let number = window.with_global_id(id.clone(), |id, _| {
+            let used = cx.default_global::<Used>().0.entry(id.clone()).or_default();
+            *used += 1;
+            *used
+        });
+        Text::new((id, SharedString::from(number.to_string())).into(), self.content)
+    }
 }
 
 /// Smaller and quieter than body text.
@@ -169,7 +201,8 @@ pub fn tip(content: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -
 /// A pill with tabs in it, as on the Xbox app's Library page.
 #[derive(IntoElement)]
 pub struct Tabs {
-    id: SharedString,
+    /// What the tabs choose between, for screen readers. It's also their ID.
+    name: SharedString,
     items: Vec<SharedString>,
     selected: usize,
     on_select: Pick<usize>,
@@ -177,21 +210,22 @@ pub struct Tabs {
 
 impl Tabs {
     pub fn new(
-        id: impl Into<SharedString>,
+        name: impl Into<SharedString>,
         items: impl IntoIterator<Item = impl Into<SharedString>>,
         selected: usize,
         on_select: impl Fn(usize, &mut Window, &mut App) + 'static,
     ) -> Self {
         let items = items.into_iter().map(Into::into).collect();
-        Self { id: id.into(), items, selected, on_select: Rc::new(on_select) }
+        Self { name: name.into(), items, selected, on_select: Rc::new(on_select) }
     }
 }
 
 impl RenderOnce for Tabs {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut strip = div()
-            .id(ElementId::Name(self.id.clone()))
+            .id(ElementId::Name(self.name.clone()))
             .role(Role::TabList)
+            .aria_label(self.name.clone())
             .flex()
             .flex_none()
             .items_center()
@@ -206,7 +240,7 @@ impl RenderOnce for Tabs {
             let selected = index == self.selected;
             let on_select = self.on_select.clone();
             let tab = div()
-                .id(ElementId::NamedInteger(self.id.clone(), index as u64))
+                .id(ElementId::NamedInteger(self.name.clone(), index as u64))
                 .role(Role::Tab)
                 .aria_label(item.clone())
                 .aria_selected(selected)
@@ -225,7 +259,7 @@ impl RenderOnce for Tabs {
                 })
                 .child(item)
                 .on_click(move |_: &ClickEvent, window, cx| on_select(index, window, cx));
-            strip = strip.child(focus_target(tab, (self.id.clone(), index), window, cx));
+            strip = strip.child(focus_target(tab, (self.name.clone(), index), window, cx));
         }
         strip
     }

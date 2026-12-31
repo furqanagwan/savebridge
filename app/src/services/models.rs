@@ -1,7 +1,8 @@
 //! What the converter prints with `--json` (see savebridge/cli.py).
 
+use std::collections::HashMap;
+
 use gpui::SharedString;
-use indexmap::IndexMap;
 use serde::Deserialize;
 
 use super::local_time::LocalTime;
@@ -117,8 +118,17 @@ pub struct XboxAccount {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Listing {
+    /// The names of the saves in either store, in the order the game has them.
+    pub order: Vec<SharedString>,
     pub steam: StoreSaves,
     pub xbox: StoreSaves,
+}
+
+impl Listing {
+    /// Some games use one folder for both versions, so there is nothing to copy.
+    pub fn one_folder(&self) -> bool {
+        self.steam.path.is_some() && self.steam.path == self.xbox.path
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -127,8 +137,97 @@ pub struct StoreSaves {
     pub path: Option<String>,
     pub error: Option<String>,
     pub warnings: Vec<String>,
-    /// What each save is, in the game's own order.
-    pub saves: IndexMap<String, String>,
+    pub saves: HashMap<SharedString, SaveInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SaveInfo {
+    /// When it was made and what the game says about it.
+    pub text: SharedString,
+    pub created: Option<LocalTime>,
+}
+
+/// What a write would do, or has done.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Changes {
+    pub source: Option<Place>,
+    pub target: Option<Place>,
+    pub warnings: Vec<String>,
+    pub saves: Vec<Change>,
+    pub backup: Option<String>,
+    /// What the user should know or do afterwards.
+    pub next: Vec<String>,
+}
+
+/// One account's saves in one store.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Place {
+    pub store: String,
+    pub account: String,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Change {
+    pub key: SharedString,
+    pub text: SharedString,
+    pub source: String,
+    pub replaces: Option<SharedString>,
+    /// Older than the save it replaces.
+    pub older: bool,
+}
+
+impl Place {
+    /// Such as "2 saves into Xbox, profile 2533274800000000".
+    pub fn describe(&self, saves: usize) -> String {
+        let plural = if saves == 1 { "" } else { "s" };
+        // The converter puts the folder's name behind an Xbox profile.
+        let profile = self.account.split(" (").next().unwrap_or_default();
+        match self.store.as_str() {
+            _ if self.account.starts_with("this PC") => format!("{saves} save{plural} into {} on this PC", self.name()),
+            "xbox" => format!("{saves} save{plural} into {}, profile {profile}", self.name()),
+            _ => format!("{saves} save{plural} into {}, account {}", self.name(), self.account),
+        }
+    }
+
+    fn name(&self) -> &str {
+        match self.store.as_str() {
+            "steam" => "Steam",
+            "xbox" => "Xbox",
+            other => other,
+        }
+    }
+}
+
+impl Changes {
+    /// A warning if a save would replace a newer one.
+    pub fn older(&self) -> Option<String> {
+        match self.saves.iter().filter(|save| save.older).count() {
+            0 => None,
+            1 => Some("One save is older than the one it replaces.".into()),
+            count => Some(format!("{count} saves are older than the ones they replace.")),
+        }
+    }
+
+    /// Everything about it, for the details on a game's page.
+    pub fn log(&self) -> String {
+        let place = |word: &str, place: &Option<Place>| {
+            place.as_ref().map(|place| format!("{word} {}: {}\n  {}", place.name(), place.account, place.path))
+        };
+        let mut lines: Vec<String> = place("From", &self.source).into_iter().collect();
+        lines.extend(place("Into", &self.target));
+        lines.extend(self.warnings.iter().map(|warning| format!("Warning: {warning}")));
+        for save in &self.saves {
+            let replaced = save.replaces.as_ref().map(|old| format!(", replaces {old}")).unwrap_or_default();
+            lines.push(format!("{}: {}, from {}{replaced}", save.key, save.text, save.source));
+        }
+        lines.extend(self.backup.as_ref().map(|path| format!("Backup: {path}")));
+        lines.extend(self.next.iter().cloned());
+        lines.join("\n")
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -361,10 +460,33 @@ mod tests {
     }
 
     #[test]
-    fn saves_keep_the_order_of_the_converter() {
-        let listing: Listing =
-            serde_json::from_str(r#"{"steam": {"saves": {"b": "2", "a": "1"}}, "xbox": {"error": null}}"#).unwrap();
-        assert_eq!(listing.steam.saves.keys().collect::<Vec<_>>(), ["b", "a"]);
+    fn one_folder_for_both_versions_is_noticed() {
+        let listing = |text| serde_json::from_str::<Listing>(text).unwrap();
+        assert!(listing(r#"{"steam": {"path": "S"}, "xbox": {"path": "S"}}"#).one_folder());
+        assert!(!listing(r#"{"steam": {"path": "S"}, "xbox": {"path": "X"}}"#).one_folder());
+        assert!(!listing(r#"{"steam": {"error": "none"}, "xbox": {"error": "none"}}"#).one_folder());
+    }
+
+    #[test]
+    fn changes_explain_themselves() {
+        let changes: Changes = serde_json::from_str(
+            r#"{"source": null, "target": {"store": "xbox", "account": "2533274800000000 (0009_AB)", "path": "W"},
+                "warnings": ["odd"], "written": true, "backup": "B.zip", "next": ["Open the game."],
+                "saves": [{"key": "slot1", "text": "new", "source": "a.sav", "replaces": "old", "older": true},
+                          {"key": "slot2", "text": "new", "source": "b.sav", "replaces": null, "older": false}]}"#,
+        )
+        .unwrap();
+        let place = |store: &str, account: &str| Place { store: store.into(), account: account.into(), path: "P".into() };
+        assert_eq!(changes.target.as_ref().unwrap().describe(2), "2 saves into Xbox, profile 2533274800000000");
+        assert_eq!(place("steam", "765 (me)").describe(1), "1 save into Steam, account 765 (me)");
+        assert_eq!(place("xbox", "this PC (shared)").describe(1), "1 save into Xbox on this PC");
+        assert_eq!(changes.older().unwrap(), "One save is older than the one it replaces.");
+        assert_eq!(Changes::default().older(), None);
+        assert_eq!(
+            changes.log(),
+            "Into Xbox: 2533274800000000 (0009_AB)\n  W\nWarning: odd\nslot1: new, from a.sav, replaces old\n\
+             slot2: new, from b.sav\nBackup: B.zip\nOpen the game."
+        );
     }
 
     #[test]

@@ -48,18 +48,22 @@ fn close(state: &Entity<MenuState>, window: &mut Window, cx: &mut App) {
 struct Entry {
     label: SharedString,
     icon: Option<char>,
-    checked: bool,
+    /// Whether it is the current choice of a drop-down list. A menu has none.
+    checked: Option<bool>,
     disabled: bool,
     on_pick: Rc<dyn Fn(&mut Window, &mut App)>,
 }
 
 /// The list that opens below the button. It closes on a pick, Escape, B or a click elsewhere.
-fn panel(state: &Entity<MenuState>, entries: Vec<Entry>, cx: &App) -> impl IntoElement + use<> {
+fn panel(name: SharedString, state: &Entity<MenuState>, entries: Vec<Entry>, cx: &App) -> impl IntoElement + use<> {
     let handles = state.read(cx);
     let (root, items) = (handles.panel.clone(), handles.items.clone());
+    let choices = entries.iter().any(|entry| entry.checked.is_some());
+    let (list_role, item_role) = if choices { (Role::ListBox, Role::ListBoxOption) } else { (Role::Menu, Role::MenuItem) };
     let mut list = div()
         .id("menu")
-        .role(Role::Menu)
+        .role(list_role)
+        .aria_label(name)
         .track_focus(&root)
         .occlude()
         .flex()
@@ -93,9 +97,9 @@ fn panel(state: &Entity<MenuState>, entries: Vec<Entry>, cx: &App) -> impl IntoE
         let on_pick = entry.on_pick;
         let item = div()
             .id(("menu item", index))
-            .role(Role::MenuItem)
+            .role(item_role)
             .aria_label(entry.label.clone())
-            .aria_selected(entry.checked)
+            .when_some(entry.checked, |item, checked| item.aria_selected(checked))
             .flex()
             .flex_none()
             .items_center()
@@ -105,7 +109,7 @@ fn panel(state: &Entity<MenuState>, entries: Vec<Entry>, cx: &App) -> impl IntoE
             .rounded(px(7.))
             .children(entry.icon.map(icon))
             .child(div().flex_1().child(entry.label))
-            .when(entry.checked, |item| item.child(icon(icon::CHECK).text_size(px(14.))));
+            .when(entry.checked == Some(true), |item| item.child(icon(icon::CHECK).text_size(px(14.))));
         list = list.child(if entry.disabled {
             item.opacity(0.4).into_any_element()
         } else {
@@ -195,7 +199,7 @@ impl MenuButton {
         self.entries.push(Entry {
             label: label.into(),
             icon: Some(glyph),
-            checked: false,
+            checked: None,
             disabled: !enabled,
             on_pick: Rc::new(on_pick),
         });
@@ -209,7 +213,7 @@ impl RenderOnce for MenuButton {
         let (open, handle) = (state.read(cx).open, state.read(cx).button.clone());
         let start = self.entries.iter().position(|entry| !entry.disabled);
         let icon_only = self.label.is_none();
-        let mut button = super::Button::new(self.id.clone()).name(self.name).track(&handle).disabled(self.disabled);
+        let mut button = super::Button::new(self.id.clone()).name(self.name.clone()).track(&handle).disabled(self.disabled);
         if let Some(label) = self.label {
             button = button.label(label);
         }
@@ -227,7 +231,7 @@ impl RenderOnce for MenuButton {
             .relative()
             .flex_none()
             .child(button.on_click(move |_, window, cx| toggle(&toggle_state, start, window, cx)))
-            .when(open, |this| this.child(panel(&state, self.entries, cx)))
+            .when(open, |this| this.child(panel(self.name, &state, self.entries, cx)))
     }
 }
 
@@ -344,7 +348,7 @@ impl RenderOnce for Select {
                 Entry {
                     label,
                     icon: None,
-                    checked: Some(index) == selected,
+                    checked: Some(Some(index) == selected),
                     disabled: false,
                     on_pick: Rc::new(move |window, cx| on_select(index, window, cx)),
                 }
@@ -358,6 +362,6 @@ impl RenderOnce for Select {
             .when(self.header, |this| {
                 this.child(strong(self.name.clone()))
             })
-            .child(div().relative().child(field).when(open, |this| this.child(panel(&state, entries, cx))))
+            .child(div().relative().child(field).when(open, |this| this.child(panel(self.name, &state, entries, cx))))
     }
 }

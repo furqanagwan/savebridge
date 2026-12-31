@@ -12,7 +12,7 @@ use crate::{
         models::{Backup, Download, Readiness, Store},
         writes::{Written, preview_and_run},
     },
-    shell::{self, Question},
+    shell::{self, Body, Question},
 };
 
 /// A write into a store, after a look at what that store needs.
@@ -93,7 +93,7 @@ impl GamePage {
             }
             let question = Question {
                 title: "What this save is".into(),
-                text: report.output.clone().into(),
+                body: Body::Report(report.output.clone().into()),
                 note: "The report has no personal details, so you can add it to a problem report.".into(),
                 confirm: "Copy report".into(),
                 cancel: "Close".into(),

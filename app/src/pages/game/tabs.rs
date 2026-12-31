@@ -10,8 +10,8 @@ use gpui::{
 use super::{GamePage, SaveRow, Store};
 use crate::{
     controls::{
-        Button, Expander, Notice, NoticeBar, Select, Severity, Switch, busy, caption, check_box, chip, focus_target, mono,
-        panel, row, soft, strong, subheading,
+        Button, Expander, Notice, NoticeBar, Select, Severity, Switch, busy, caption, check_box, chip, focus_target, label,
+        mono, panel, row, soft, strong, subheading,
     },
     pages::{community, empty, profile},
     services::{
@@ -43,6 +43,11 @@ impl GamePage {
             .gap_4()
             .child(self.account_row(cx))
             .children(note.map(|note| NoticeBar::new("note", Notice::new(Severity::Info, "Good to know", note))))
+            .when(self.one_folder, |tab| {
+                let text = "The Steam and Xbox versions use the same folder, so both already see every save here. \
+                            To add a save from somewhere else, import it.";
+                tab.child(NoticeBar::new("one folder", Notice::new(Severity::Info, "Nothing to copy", text)))
+            })
             .children(missing)
             .child(self.save_table(window, cx))
             .child(Expander::new("Options", self.options(cx)))
@@ -153,20 +158,29 @@ impl GamePage {
 
     fn save_row(&self, index: usize, save: &SaveRow, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let picked = self.selected.contains(&save.key);
-        let store = |text: &Option<SharedString>| match text {
-            Some(text) => soft(text.clone()).flex_1().min_w_0().text_color(rgb(theme::TEXT)),
-            None => soft("—").flex_1().min_w_0(),
+        let newer = save.newer();
+        let copy = |store: Store| match store {
+            Store::Steam => save.steam.as_ref(),
+            Store::Xbox => save.xbox.as_ref(),
         };
-        let missing = SharedString::from("none");
+        let cell = |store: Store| {
+            let cell = div().flex().items_center().gap_2().flex_1().min_w_0();
+            match copy(store) {
+                None => cell.child(soft("—")),
+                Some(info) if newer == Some(store.other()) => cell.child(soft(info.text.clone()).min_w_0()),
+                Some(info) => cell
+                    .child(label(info.text.clone()).min_w_0())
+                    .when(newer == Some(store), |cell| cell.child(chip("Newer", theme::GREEN))),
+            }
+        };
+        let spoken = |store: Store| match copy(store) {
+            None => "none".to_string(),
+            Some(info) => format!("{}{}", info.text, if newer == Some(store) { ", newer" } else { "" }),
+        };
         let entry = div()
             .id(("save", index))
             .role(Role::CheckBox)
-            .aria_label(format!(
-                "{}, Steam: {}, Xbox: {}",
-                save.key,
-                save.steam.as_ref().unwrap_or(&missing),
-                save.xbox.as_ref().unwrap_or(&missing)
-            ))
+            .aria_label(format!("{}, Steam: {}, Xbox: {}", save.key, spoken(Store::Steam), spoken(Store::Xbox)))
             .aria_toggled(if picked { Toggled::True } else { Toggled::False })
             .flex()
             .items_center()
@@ -180,8 +194,8 @@ impl GamePage {
             .hover(|style| style.bg(theme::white(0.08)))
             .child(check_box(picked))
             .child(mono(save.key.clone()).flex_none().w(KEY_WIDTH).truncate())
-            .child(store(&save.steam))
-            .child(store(&save.xbox))
+            .child(cell(Store::Steam))
+            .child(cell(Store::Xbox))
             .on_click({
                 let key = save.key.clone();
                 cx.listener(move |page, _: &ClickEvent, _, cx| {

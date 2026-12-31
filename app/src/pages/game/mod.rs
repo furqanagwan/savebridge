@@ -3,7 +3,7 @@
 mod actions;
 mod tabs;
 
-use std::collections::BTreeSet;
+use std::{cmp::Ordering, collections::BTreeSet};
 
 use gpui::{
     App, AppContext, AsyncApp, Context, Entity, IntoElement, ObjectFit, ParentElement, Pixels, SharedString, Styled, Task,
@@ -17,7 +17,8 @@ use crate::{
     services::{
         cli,
         library::{Game, Library},
-        models::{Accounts, Backup, CommunitySave, Listing, Readiness, Status, Store},
+        local_time::LocalTime,
+        models::{Accounts, Backup, CommunitySave, Listing, Readiness, SaveInfo, Status, Store},
         xbox_live::{Achievement, Title, XboxLive},
     },
     theme::{self, icon},
@@ -50,8 +51,30 @@ impl GameTab {
 #[derive(Clone, Debug, PartialEq)]
 struct SaveRow {
     key: SharedString,
-    steam: Option<SharedString>,
-    xbox: Option<SharedString>,
+    steam: Option<SaveInfo>,
+    xbox: Option<SaveInfo>,
+}
+
+impl SaveRow {
+    fn made(&self, store: Store) -> Option<LocalTime> {
+        match store {
+            Store::Steam => self.steam.as_ref()?.created,
+            Store::Xbox => self.xbox.as_ref()?.created,
+        }
+    }
+
+    /// The store that has the newer copy, if both have one.
+    fn newer(&self) -> Option<Store> {
+        later(self.made(Store::Steam), self.made(Store::Xbox))
+    }
+}
+
+fn later(steam: Option<LocalTime>, xbox: Option<LocalTime>) -> Option<Store> {
+    match steam?.cmp(&xbox?) {
+        Ordering::Greater => Some(Store::Steam),
+        Ordering::Less => Some(Store::Xbox),
+        Ordering::Equal => None,
+    }
 }
 
 /// The achievements of this game, and the game as Xbox Live knows it if it was played there.
@@ -73,6 +96,8 @@ pub struct GamePage {
     steam_account: Option<usize>,
     xbox_account: Option<usize>,
     rows: Vec<SaveRow>,
+    /// Both versions use the same folder, so there is nothing to copy.
+    one_folder: bool,
     selected: BTreeSet<SharedString>,
     /// Whether a copy into Steam or Xbox could start now.
     into_steam: Option<Readiness>,
@@ -111,6 +136,7 @@ impl GamePage {
             steam_account: None,
             xbox_account: None,
             rows: Vec::new(),
+            one_folder: false,
             selected: BTreeSet::new(),
             into_steam: None,
             into_xbox: None,
@@ -194,6 +220,7 @@ impl GamePage {
         let listing = listing.await?;
         this.update(cx, |page, cx| {
             page.details = describe(&listing).into();
+            page.one_folder = listing.one_folder();
             page.rows = rows(listing);
             let keys: BTreeSet<_> = page.rows.iter().map(|row| row.key.clone()).collect();
             page.selected.retain(|key| keys.contains(key));
@@ -257,7 +284,7 @@ impl GamePage {
         let status = game.info.status();
         let color = match status {
             Status::Verified => theme::GREEN,
-            Status::Partly | Status::Samples => 0x7a4b00,
+            Status::Partly | Status::Samples => theme::AMBER,
         };
         div()
             .flex()
@@ -284,13 +311,16 @@ impl GamePage {
         let ready = |target: Store| idle && self.readiness(target).is_some_and(|readiness| readiness.ready);
         let receives = |target: Store| idle && self.readiness(target).is_some_and(Readiness::target_ready);
         // The copy that makes most sense is the green one: from the store with the newest save.
-        let newest = game.last_saved().map_or(Store::Steam, |(_, store)| store);
+        let made = |store| self.rows.iter().filter_map(|row| row.made(store)).max();
+        let newest = later(made(Store::Steam), made(Store::Xbox))
+            .or(game.last_saved().map(|(_, store)| store))
+            .unwrap_or(Store::Steam);
         let copy = |source: Store, cx: &mut Context<Self>| {
             let target = source.other();
             let button = Button::new(format!("copy to {}", target.id()))
                 .label(format!("Copy {} → {}", source.name(), target.name()))
                 .large()
-                .disabled(!ready(target))
+                .disabled(!ready(target) || self.one_folder)
                 .on_click(cx.listener(move |page, _, window, cx| page.copy(source, window, cx)));
             if source == newest { button.primary() } else { button }
         };
@@ -346,19 +376,11 @@ fn ask<T: DeserializeOwned + Send + 'static, const N: usize>(
     cx.background_spawn(async move { cli::json(&args) })
 }
 
-/// The saves of both stores side by side, in the order the game has them.
-fn rows(listing: Listing) -> Vec<SaveRow> {
-    let (steam, xbox) = (listing.steam.saves, listing.xbox.saves);
-    let place = |key: &str| {
-        const NOWHERE: usize = 1000;
-        steam.get_index_of(key).unwrap_or(NOWHERE) + xbox.get_index_of(key).unwrap_or(NOWHERE)
-    };
-    let mut keys: Vec<&String> = steam.keys().chain(xbox.keys().filter(|key| !steam.contains_key(*key))).collect();
-    keys.sort_by_key(|key| place(key));
-    let text = |text: Option<&String>| text.map(|text| SharedString::from(text.clone()));
-    keys.into_iter()
-        .map(|key| SaveRow { key: key.clone().into(), steam: text(steam.get(key)), xbox: text(xbox.get(key)) })
-        .collect()
+/// The saves of both stores side by side.
+fn rows(mut listing: Listing) -> Vec<SaveRow> {
+    let (steam, xbox) = (&mut listing.steam.saves, &mut listing.xbox.saves);
+    let row = |key: SharedString| SaveRow { steam: steam.remove(&key), xbox: xbox.remove(&key), key };
+    listing.order.into_iter().map(row).collect()
 }
 
 /// Where the saves were read from, and what was odd about them.
@@ -389,7 +411,7 @@ impl Render for GamePage {
         };
         let tab = GameTab::ALL.iter().position(|tab| *tab == self.tab).unwrap_or(0);
         let tabs = Tabs::new(
-            "game tabs",
+            "About this game",
             GameTab::ALL.map(GameTab::name),
             tab,
             cx.processor(|page: &mut Self, index: usize, _, cx| page.open_tab(GameTab::ALL[index], cx)),
@@ -426,14 +448,18 @@ mod tests {
     #[test]
     fn saves_of_both_stores_line_up() {
         let listing: Listing = serde_json::from_str(
-            r#"{"steam": {"path": "S", "saves": {"slot1": "a", "slot2": "b"}},
-                "xbox": {"error": "none", "warnings": ["odd"], "saves": {"slot1": "c", "slot9": "d"}}}"#,
+            r#"{"order": ["slot2", "slot9", "slot1"],
+                "steam": {"path": "S", "saves": {
+                    "slot1": {"text": "a", "created": "2026-05-01T10:00:00"}, "slot2": {"text": "b", "created": null}}},
+                "xbox": {"error": "none", "warnings": ["odd"], "saves": {
+                    "slot1": {"text": "c", "created": "2026-05-01T10:00:01"}, "slot9": {"text": "d", "created": null}}}}"#,
         )
         .unwrap();
         assert_eq!(describe(&listing), "Steam: S\nXbox: none\nXbox: odd");
         let rows = rows(listing);
-        assert_eq!(rows.iter().map(|row| row.key.as_ref()).collect::<Vec<_>>(), ["slot1", "slot2", "slot9"]);
-        assert_eq!(rows[0].xbox.as_deref(), Some("c"));
-        assert_eq!(rows[1].xbox, None);
+        assert_eq!(rows.iter().map(|row| row.key.as_ref()).collect::<Vec<_>>(), ["slot2", "slot9", "slot1"]);
+        assert_eq!(rows[2].xbox.as_ref().unwrap().text, "c");
+        assert_eq!(rows[0].xbox, None);
+        assert_eq!(rows.iter().map(SaveRow::newer).collect::<Vec<_>>(), [None, None, Some(Store::Xbox)]);
     }
 }
