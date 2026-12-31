@@ -301,7 +301,7 @@ impl GamePage {
                     .child(soft(game.credits()).min_w_0().truncate()),
             )
             .when(!game.meta.description.is_empty(), |header| {
-                header.child(soft(game.meta.description.clone()).max_w(px(600.)).line_clamp(3))
+                header.child(soft(game.meta.description.clone()).max_w(px(600.)).line_clamp(3).text_ellipsis())
             })
             .child(self.buttons(game, cx))
     }
@@ -320,7 +320,7 @@ impl GamePage {
             let button = Button::new(format!("copy to {}", target.id()))
                 .label(format!("Copy {} → {}", source.name(), target.name()))
                 .large()
-                .disabled(!ready(target) || self.one_folder)
+                .disabled(!ready(target))
                 .on_click(cx.listener(move |page, _, window, cx| page.copy(source, window, cx)));
             if source == newest { button.primary() } else { button }
         };
@@ -354,8 +354,7 @@ impl GamePage {
             .items_center()
             .gap_3()
             .pt_2()
-            .child(copy(Store::Steam, cx))
-            .child(copy(Store::Xbox, cx))
+            .when(!self.one_folder, |buttons| buttons.child(copy(Store::Steam, cx)).child(copy(Store::Xbox, cx)))
             .child(imports.disabled(!idle))
             .child(more)
             .map(|buttons| match (idle, &self.reading) {

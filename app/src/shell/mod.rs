@@ -485,12 +485,14 @@ impl Shell {
     fn dock_item(&self, section: Section, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let open = cx.global::<DockOpen>().0;
         let selected = section == self.current_section();
+        // On a page that was opened from this one, a screen reader can still go back to it.
+        let here = self.history.last().is_some_and(|page| page.route == Route::Section(section));
         let name = section.name();
         let item = div()
             .id(ElementId::Name(name.into()))
             .role(Role::Tab)
             .aria_label(name)
-            .aria_selected(selected)
+            .aria_selected(here)
             .flex()
             .flex_none()
             .items_center()

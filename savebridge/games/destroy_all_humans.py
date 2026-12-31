@@ -114,7 +114,8 @@ class DestroyAllHumans(Game):
     def describe(self, save: Save) -> str:
         p = save.parts['Data']
         if save.key == OPTIONS:
-            return f'{len(unlock_tags(p))} skins unlocked'
+            skins = len(unlock_tags(p))
+            return f'{skins} skin{"" if skins == 1 else "s"} unlocked'
         bits = []
         if save.created:
             bits.append(save.created.strftime('%Y-%m-%d %H:%M'))
