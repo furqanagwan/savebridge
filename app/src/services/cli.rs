@@ -14,6 +14,9 @@ use anyhow::{Context, bail};
 use serde::de::DeserializeOwned;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// In UTF-8, whatever the code page of this PC. The Python in a release ignores
+/// environment variables, so this can't be one.
+const CONVERTER: &[&str] = &["-X", "utf8", "-m", "savebridge"];
 /// What Windows' stand-in for a missing Python exits with.
 const NOT_INSTALLED: i32 = 9009;
 
@@ -33,11 +36,11 @@ static LAUNCHER: LazyLock<Launcher> = LazyLock::new(|| {
     // A release brings its own Python.
     let bundled = here.join("converter").join("python.exe");
     if bundled.is_file() {
-        return Launcher { program: bundled, prefix: &["-m", "savebridge"], folder: None };
+        return Launcher { program: bundled, prefix: CONVERTER, folder: None };
     }
     // Development: run the package from the repository that this app was built in.
     let repository = here.ancestors().find(|folder| folder.join("savebridge").join("__main__.py").is_file());
-    Launcher { program: "python".into(), prefix: &["-m", "savebridge"], folder: repository.map(Path::to_path_buf) }
+    Launcher { program: "python".into(), prefix: CONVERTER, folder: repository.map(Path::to_path_buf) }
 });
 
 /// The command that starts the converter, for the Settings and About pages.
@@ -72,8 +75,6 @@ pub fn run<S: AsRef<OsStr>>(args: &[S]) -> Run {
     command
         .args(LAUNCHER.prefix)
         .args(args)
-        .env("PYTHONUTF8", "1")
-        .env("PYTHONIOENCODING", "utf-8")
         .stdin(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW);
     if let Some(folder) = &LAUNCHER.folder {
