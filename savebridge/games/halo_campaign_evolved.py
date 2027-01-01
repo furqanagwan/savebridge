@@ -15,6 +15,7 @@ from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 
+from .. import REPOSITORY
 from ..platforms import Account, XboxAccount
 from ..unreal import GvasError, fstring, read_header
 from .base import Save, SaveError
@@ -24,6 +25,8 @@ MAGIC = b'HALOCEVO'
 ARCHIVE_TAG = 0x222222229E2A83C1
 CHUNK_SIZE = 131072
 MAX_RAW = 64 * 1024 * 1024
+NO_DECODER = ('Halo saves need a decoder that can\'t come with Savebridge. How to get it: '
+              f'{REPOSITORY}/blob/main/research.md#halo-campaign-evolved-steam--xbox-verified-in-game')
 CORE_CLASS = '/Script/BlamEngine.BlamSaveSlotSaveGame'
 PROGRESS_CLASS = '/Script/BlamEngine.BlamProgressLocalPlayerSaveGame'
 MAPPING_TAG = (fstring('PerPlayerXuidMapping') + fstring('UInt64Property')
@@ -54,8 +57,7 @@ def _decode_chunk(data: bytes, size: int) -> bytes:
 def _decode_compressed_chunk(data: bytes, size: int, helper: Path) -> bytes:
     # Raw blocks are cheap to decode and must not evict expensive compressed ones.
     if not helper.is_file():
-        raise SaveError('Halo compressed saves need ooz.exe; run native/build_ooz.ps1 '
-                        'or set SAVEBRIDGE_OOZ to your ooz executable')
+        raise SaveError(NO_DECODER)
     with tempfile.TemporaryDirectory(prefix='savebridge-halo-') as folder:
         src, dst = Path(folder) / 'chunk.bin', Path(folder) / 'chunk.raw'
         src.write_bytes(struct.pack('<Q', size) + data)

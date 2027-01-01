@@ -9,7 +9,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-from . import community, consoles, package
+from . import REPOSITORY, community, consoles, package
 from .core import (Target, backup_owner, backup_target, backups, ensure_game_closed,
                    read_backup, resolve, scan, steam_candidates)
 from .games import GAMES, Game, Save, SaveError, get_game
@@ -459,7 +459,7 @@ def cmd_submit(args) -> int:
     for s in saves:
         print(f'  {s.key:<20} {game.describe(s)}')
     print(f'\n  {folder.absolute()}\n\nAdd this folder to the repository with a pull request: '
-          f'{community.REPOSITORY}/tree/main/saves#sharing-a-save')
+          f'{REPOSITORY}/tree/main/saves#sharing-a-save')
     return 0
 
 

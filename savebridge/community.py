@@ -23,11 +23,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import package, scan
+from . import REPOSITORY, package, scan
 from .games import GAMES, Game, Save, SaveError
 from .platforms import long_path
 
-REPOSITORY = 'https://github.com/furqanagwan/savebridge'
 RAW = REPOSITORY.replace('github.com', 'raw.githubusercontent.com') + '/main/saves/'
 INDEX = 'index.json'
 GENERATED = (INDEX, 'games.json', 'save.schema.json')

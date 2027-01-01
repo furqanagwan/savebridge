@@ -62,7 +62,7 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertFalse(report['ready'])
         failure = next(c for c in report['checks'] if c['code'] == 'oodle-helper')
         self.assertEqual(failure['status'], 'fail')
-        self.assertIn('build_ooz.ps1', failure['action'])
+        self.assertIn('research.md#halo', failure['action'])
 
     def test_uninitialized_target_profile_is_explained(self):
         with mock.patch.object(core.Target, 'read', return_value=self.game.collect([])):

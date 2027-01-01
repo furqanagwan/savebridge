@@ -62,8 +62,8 @@ closed, and it never gets here. Three things are checked:
   program hidden inside.
 - **It doesn't trick the game.** Some games can be made to start a program by
   what a save says. Saves with the known ways to do that are refused.
-- **An antivirus finds nothing.** ClamAV scans every upload, and the whole
-  library again every week with the latest signatures.
+- **An antivirus finds nothing.** Microsoft Defender scans every upload, and the
+  whole library again every week with its latest signatures.
 
 Savebridge repeats this on your PC, with your own antivirus, before it writes
 any save that you import, wherever it comes from.
@@ -76,9 +76,9 @@ If a save looks suspicious, please
 
 Saves can hold account IDs or names. Savebridge looks for your SteamID, Xbox user
 ID and Windows user name, and for any email address or user folder, and refuses
-to package the save if it finds one. Uploads are checked the same way. Some games
-compress their saves, which hides such things, so share only what you are
-comfortable with. The author name you give is published with the save.
+to package the save if it finds one. Uploads are checked again for anything that
+looks like that. Some games compress their saves, which hides such things, so
+share only what you are comfortable with. The author name you give is published with the save.
 
 ## Versions
 

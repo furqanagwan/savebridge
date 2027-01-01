@@ -7,7 +7,7 @@ from pathlib import Path
 from . import consoles, core
 from .games import GAMES, Game, ReadResult, Save, SaveError
 from .games.halo_campaign_evolved import (
-    HaloCampaignEvolved, decode_checkpoint, ooz_path, player_mapping,
+    NO_DECODER, HaloCampaignEvolved, decode_checkpoint, ooz_path, player_mapping,
 )
 from .games.re_engine import ReEngineGame
 from .unreal import GvasError, read_header
@@ -21,8 +21,7 @@ def _check(code: str, ok: bool, message: str, action: str = '') -> dict:
 
 def helper_checks(game: Game) -> list[dict]:
     if isinstance(game, HaloCampaignEvolved):
-        return [_check('oodle-helper', ooz_path().is_file(), 'Halo Oodle decoder is available.',
-                       'Run native/build_ooz.ps1 or set SAVEBRIDGE_OOZ to your ooz executable.')]
+        return [_check('oodle-helper', ooz_path().is_file(), 'Halo Oodle decoder is available.', NO_DECODER)]
     if isinstance(game, ReEngineGame):
         helper = Path(__file__).with_name('_native') / 'dsss_find.dll'
         return [_check('dsss-helper', helper.is_file(), 'Capcom account-key helper is available.',
