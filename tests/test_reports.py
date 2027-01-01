@@ -67,14 +67,15 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(Path(report['backup']).is_file())
         self.assertIn('online', ' '.join(report['next']))
 
-    def test_an_old_save_over_a_newer_one_is_marked(self):
+    def test_an_old_save_over_a_newer_one_and_the_same_save_are_marked(self):
         self.report('convert', 'mgs-delta', 'steam-to-xbox')
         self.steam_save(2, OLD)
         changes = {c['key']: c for c in self.report('convert', 'mgs-delta', 'steam-to-xbox', '--dry-run')['saves']}
         self.assertEqual({k: c['older'] for k, c in changes.items()}, {'slot1': False, 'slot2': True, 'slot10': False})
+        self.assertEqual({k: c['same'] for k, c in changes.items()}, {'slot1': True, 'slot2': False, 'slot10': True})
         self.assertIsNotNone(changes['slot1']['replaces'])
         _, text, _ = self.run_cli('convert', 'mgs-delta', 'steam-to-xbox', '--dry-run')
-        self.assertEqual(text.count('which is NEWER'), 1)
+        self.assertEqual((text.count('which is NEWER'), text.count('the same save is already there')), (1, 2))
 
     def test_a_listing_has_the_order_and_the_dates(self):
         listing = self.report('list', 'mgs-delta')

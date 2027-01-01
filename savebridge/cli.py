@@ -117,6 +117,7 @@ def _changes(game: Game, saves: list[Save], dest: Target | consoles.Export) -> l
         old = existing.get(s.key)
         out.append({'key': s.key, 'text': game.describe(s), 'source': s.source.removeprefix('\\\\?\\'),
                     'replaces': game.describe(old) if old else None,
+                    'same': bool(old and old.parts == s.parts),
                     # The mistake that hurts most: an old save over a newer one.
                     'older': bool(old and s.created and old.created and s.created < old.created)})
     return out
@@ -128,7 +129,9 @@ def _preview(report: _Report, changes: list[dict]) -> None:
     for c in changes:
         report.say(f'  {c["key"]:<{width}}  {c["text"]}')
         report.say(f'  {"":<{width}}  from {c["source"]}')
-        if c['replaces']:
+        if c['same']:
+            report.say(f'  {"":<{width}}  the same save is already there')
+        elif c['replaces']:
             newer = ' (which is NEWER)' if c['older'] else ''
             report.say(f'  {"":<{width}}  replaces {c["replaces"]}{newer}')
 
@@ -346,7 +349,7 @@ def cmd_export(args) -> int:
     out = Path(args.out)
     report.data['target'] = {'store': 'folder', 'account': 'loose files', 'path': str(out)}
     report.data['saves'] = [{'key': s.key, 'text': game.describe(s), 'source': s.source,
-                             'replaces': None, 'older': False} for s in saves]
+                             'replaces': None, 'same': False, 'older': False} for s in saves]
     for s in saves:
         if not args.dry_run:
             game.write_files('steam', long_path(out), s)  # Steam's loose-file layout travels well

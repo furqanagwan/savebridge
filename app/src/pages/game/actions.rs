@@ -58,7 +58,7 @@ impl GamePage {
             let path = pick(folder, cx).await?;
             let mut args = import_args(&page.id, path.display().to_string(), target);
             args.extend(options);
-            let question = format!("Import this save into {}?", target.name());
+            let question = format!("Import into {}?", target.name());
             page.write(Plan { args, target, source: None, question }, cx).await
         });
     }

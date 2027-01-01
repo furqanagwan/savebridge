@@ -190,6 +190,8 @@ pub struct Change {
     pub text: SharedString,
     pub source: String,
     pub replaces: Option<SharedString>,
+    /// The save that is there now is the same.
+    pub same: bool,
     /// Older than the save it replaces.
     pub older: bool,
 }
@@ -242,7 +244,11 @@ impl Changes {
         lines.extend(place("Into", &self.target));
         lines.extend(self.warnings.iter().map(|warning| format!("Warning: {warning}")));
         for save in &self.saves {
-            let replaced = save.replaces.as_ref().map(|old| format!(", replaces {old}")).unwrap_or_default();
+            let replaced = match &save.replaces {
+                Some(_) if save.same => ", already there".into(),
+                Some(old) => format!(", replaces {old}"),
+                None => String::new(),
+            };
             lines.push(format!("{}: {}, from {}{replaced}", save.key, save.text, save.source));
         }
         lines.extend(self.files.iter().map(|file| format!("Changed file: {file}")));
@@ -505,7 +511,8 @@ mod tests {
             r#"{"source": null, "target": {"store": "xbox", "account": "2533274800000000 (0009_AB)", "path": "W"},
                 "warnings": ["odd"], "written": true, "backup": "B.zip", "next": ["Open the game."],
                 "saves": [{"key": "slot1", "text": "new", "source": "a.sav", "replaces": "old", "older": true},
-                          {"key": "slot2", "text": "new", "source": "b.sav", "replaces": null, "older": false}]}"#,
+                          {"key": "slot2", "text": "new", "source": "b.sav", "replaces": "new", "same": true},
+                          {"key": "slot3", "text": "new", "source": "c.sav", "replaces": null, "older": false}]}"#,
         )
         .unwrap();
         let place = |store: &str, account: &str| Place { store: store.into(), account: account.into(), path: "P".into() };
@@ -518,7 +525,7 @@ mod tests {
         assert_eq!(
             changes.log(),
             "Into Xbox: 2533274800000000 (0009_AB)\n  W\nWarning: odd\nslot1: new, from a.sav, replaces old\n\
-             slot2: new, from b.sav\nBackup: B.zip\nOpen the game."
+             slot2: new, from b.sav, already there\nslot3: new, from c.sav\nBackup: B.zip\nOpen the game."
         );
     }
 

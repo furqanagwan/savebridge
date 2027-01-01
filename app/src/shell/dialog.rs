@@ -187,6 +187,7 @@ fn table(changes: &Changes) -> Div {
     let row = |change: &Change| {
         let now = match &change.replaces {
             None => cell().child(soft("—")),
+            Some(_) if change.same => cell().child(soft("The same save")),
             Some(text) if change.older => {
                 cell().flex().items_start().gap_2().child(label(text.clone())).child(chip("Newer", theme::AMBER))
             }
