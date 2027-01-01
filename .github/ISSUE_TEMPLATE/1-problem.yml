@@ -1,0 +1,35 @@
+name: Something doesn't work
+description: A save that doesn't copy or load, or a problem with the app
+title: "Game or area: what's wrong"
+labels: [bug]
+body:
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: Leave empty if it isn't about one game.
+  - type: dropdown
+    id: direction
+    attributes:
+      label: What were you copying?
+      options: [Steam to Xbox, Xbox to Steam, A downloaded save, PlayStation to PC, PC to PlayStation, Nothing / other]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Inspect report
+      description: On the game's page, open the "Import a save" menu, choose "Inspect a ZIP or file", and copy the report. It has no account IDs, personal paths or save data.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Savebridge version
+      description: Shown under Settings.

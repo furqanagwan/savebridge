@@ -1,0 +1,25 @@
+name: Ask for a game
+description: A game or PlayStation version that Savebridge doesn't support yet
+title: "Game: add support"
+labels: [game request]
+body:
+  - type: input
+    id: game
+    attributes:
+      label: Game
+    validations:
+      required: true
+  - type: checkboxes
+    id: have
+    attributes:
+      label: Which versions do you have saves from?
+      options:
+        - label: Steam
+        - label: Xbox PC
+        - label: PS4 (decrypted)
+        - label: PS5 (decrypted)
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Don't attach saves here. They can contain your account ID, and issues are public.

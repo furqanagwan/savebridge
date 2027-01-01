@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A game save in the community library of Savebridge",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "savebridge-save"
+    },
+    "version": {
+      "const": 2
+    },
+    "game": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "description": "The id of the game in games.json, which says more about it."
+    },
+    "game_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "The version of the game that made the save.",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]*$",
+      "not": {
+        "pattern": "[a-zA-Z]:\\/\\/|[wW][wW][wW]\\."
+      }
+    },
+    "platform": {
+      "type": "string",
+      "enum": [
+        "steam",
+        "xbox-pc",
+        "xbox-series",
+        "ps3",
+        "ps4",
+        "ps5"
+      ],
+      "description": "Where the save was made."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "What makes this save worth having.",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]*$",
+      "not": {
+        "pattern": "[a-zA-Z]:\\/\\/|[wW][wW][wW]\\."
+      }
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "description": "The player who shared it.",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]*$",
+      "not": {
+        "pattern": "[a-zA-Z]:\\/\\/|[wW][wW][wW]\\."
+      }
+    },
+    "saves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Which save of the game this is, for example its slot.",
+            "pattern": "^(?![. ])[^\\u0000-\\u001f\\u007f<>:\"\\/\\\\|?*]+(?<![. ])$"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "part": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "Which part of the save this is. The format of the game in games.json explains its parts.",
+                  "pattern": "^(?![. ])[^\\u0000-\\u001f\\u007f<>:\"\\/\\\\|?*]+(?<![. ])$"
+                },
+                "path": {
+                  "type": "string",
+                  "pattern": "^files\\/[A-Za-z0-9._-]{1,50}\\/[A-Za-z0-9._-]{1,60}$",
+                  "description": "Where the file is, from save.json. It follows from key, part and content."
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 52428800
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "required": [
+                "part",
+                "path",
+                "size",
+                "sha256"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 500
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "What Savebridge reads from the save: level, play time and so on.",
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]*$",
+            "not": {
+              "pattern": "[a-zA-Z]:\\/\\/|[wW][wW][wW]\\."
+            }
+          }
+        },
+        "required": [
+          "key",
+          "files"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "$schema": {
+      "const": "../../../save.schema.json"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "What is finished, what is left to do, and which achievements it can still give.",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]*$",
+      "not": {
+        "pattern": "[a-zA-Z]:\\/\\/|[wW][wW][wW]\\."
+      }
+    },
+    "tested": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "Where the save was seen to load.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "steam",
+              "xbox-pc",
+              "xbox-series",
+              "ps3",
+              "ps4",
+              "ps5"
+            ]
+          },
+          "by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Who tried it.",
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]*$",
+            "not": {
+              "pattern": "[a-zA-Z]:\\/\\/|[wW][wW][wW]\\."
+            }
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "game_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "In which version.",
+            "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u202a-\\u202e\\u2066-\\u2069]*$",
+            "not": {
+              "pattern": "[a-zA-Z]:\\/\\/|[wW][wW][wW]\\."
+            }
+          }
+        },
+        "required": [
+          "platform"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "created": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "When it was shared."
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "game",
+    "game_version",
+    "platform",
+    "title",
+    "author",
+    "saves"
+  ],
+  "additionalProperties": false
+}

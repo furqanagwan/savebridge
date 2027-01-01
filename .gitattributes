@@ -1,0 +1,2 @@
+# Git must not change line endings in shared saves: their checksums would be wrong.
+saves/*/*/*/files/** -text

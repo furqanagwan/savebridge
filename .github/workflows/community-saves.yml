@@ -1,0 +1,131 @@
+name: Community saves
+
+# Looks at every save that somebody wants to share, and regularly at the whole library.
+# For a pull request this can't change anything. community-saves-answer.yml tells its author
+# the result, and closes it if there is malware.
+
+on:
+  # Every pull request, because GitHub's filter for paths only looks at the first 300 files.
+  pull_request:
+  push:
+    branches: [main]
+    paths: ['saves/**']
+  schedule:
+    # Antivirus programs learn about new malware every day, so look at the whole library again.
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: community-saves-${{ github.event.number || 'library' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check
+    runs-on: windows-latest     # it has Microsoft Defender
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      result: ${{ steps.check.outputs.result }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Take files as they are, byte for byte
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Get the latest signatures
+        run: |
+          "$PROGRAMFILES/Windows Defender/MpCmdRun.exe" -SignatureUpdate ||
+            echo '::warning::No new signatures. Using those that came with this machine.'
+
+      - name: Make sure that malware is found
+        run: |
+          # The harmless text that every antivirus reports, made for tests like this one.
+          mkdir -p test/a/b/c
+          printf '%s%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > test/a/b/c/save.json
+          result=0
+          python -m savebridge community check --antivirus --library test || result=$?
+          rm -r test
+          [ "$result" = 3 ]
+
+      - name: Check the saves
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.number }}
+          FILES: ${{ github.event.pull_request.changed_files }}
+          PYTHONUTF8: 1
+        run: |
+          options=(--antivirus --report report.md --json)
+          if [ -n "$NUMBER" ]; then
+            [ "$FILES" -le 3000 ] || { echo '::error::GitHub lists only 3000 files'; exit 1; }
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)' > changed.txt
+            options+=(--changed changed.txt)
+          fi
+          result=0
+          python -m savebridge community check "${options[@]}" > report.json || result=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < report.md
+          echo "$result" > result.txt
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report
+          path: |
+            report.md
+            report.json
+            result.txt
+
+      - name: The result
+        run: exit ${{ steps.check.outputs.result }}
+
+  library:
+    name: Update the library
+    needs: check
+    if: always() && github.event_name != 'pull_request' && needs.check.outputs.result != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: report
+          path: ${{ runner.temp }}
+
+      - name: Take out saves with malware
+        if: needs.check.outputs.result == '3'
+        run: |
+          jq -r 'to_entries[] | select(.value.malware != []) | .key' "$RUNNER_TEMP/report.json" |
+            while IFS= read -r save; do git rm -r -q -- "saves/$save"; done
+          echo 'These saves were taken out of the library.' >> "$RUNNER_TEMP/report.md"
+          gh issue create --title 'Malware found in community saves' --label 'area: community saves' \
+            --body-file "$RUNNER_TEMP/report.md"
+
+      - name: Update the list that the app reads
+        run: |
+          python3 -m savebridge community index
+          git add saves
+          git diff --cached --quiet && exit
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m 'Update the list of community saves'
+          git push

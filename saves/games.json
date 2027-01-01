@@ -1,0 +1,358 @@
+[
+  {
+    "id": "beast-of-reincarnation",
+    "name": "Beast of Reincarnation",
+    "steam_app_id": 2001760,
+    "xbox_package": "Fictions.ProjectAibou",
+    "store_id": "9NXWSWBM4H6T",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/beast_of_reincarnation.py",
+    "format": "Beast of Reincarnation (Steam app 2001760, Xbox package Fictions.ProjectAibou).\n\nOne UE 5.4 file per Xbox container, same bytes on both stores:\n\n    Steam  %LOCALAPPDATA%/BeastOfReincarnation/Saved/SaveGames/<Name>.sav   (per PC)\n    Xbox   container <Name>, blob 'Data'\n\nEvery file is an AibouSaveDataContainer (mContainerVersion, mUncompressedSize,\nmCompressedDataSize, mBuffer): a GVAS shell around a compressed payload. No\naccount ID in the readable parts.\n\nborSaveDataNormal_<N> are save slots, borSaveDataNormal_AutoSave_<N> the\nautosaves, and borSaveDataMeta (+ bup0/bup1 backups) is one index describing\nall of them, so the index always travels with the slots. borSaveDataConfig is\nsettings (--all). borSaveDataLocalConfig is per machine and not handled."
+  },
+  {
+    "id": "bioshock-infinite",
+    "name": "BioShock Infinite",
+    "steam_app_id": 8870,
+    "xbox_package": "79ACB67D.BioShockInfinite",
+    "store_id": "BTC8BR7V276X",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/bioshock_infinite.py",
+    "format": "BioShock Infinite (Steam app 8870, Xbox package 79ACB67D.BioShockInfinite, the Legacy Edition).\n\n    Steam  userdata/<account id>/8870/remote/SaveData/\n               <Checkpoint>-<episode>_<M>_<D>_<YYYY>_<h>_<m>_<s>_<counter>.bkm or .sav\n    Xbox   container <TTTTTTTT><CC>0<E><NN>000.bkm or .sav, blob data\n\n.bkm files are the chapter-select bookmarks, .sav files the other checkpoints.\nXbox container names are base-32 numbers, least significant digit first: T is the\nsave time in seconds since 0001-01-01, C the checkpoint's number, E the episode\n(0 main story, 1 Clash in the Clouds, 2 and 3 Burial at Sea) and N the save counter.\n\nThe save itself is the same on both stores apart from its head:\n\n    Steam  MD5 of the rest, u32 0xC24860DB, ... u32 table offset (counts the MD5)\n    Xbox                    u32 0xC24860DA, ... u32 table offset\n\nLogical saves hold the Xbox bytes. Keys are Steam's file names without the\ncounter, which is only a sequence number and is picked again for each target.\n\nNo account ID anywhere. The profile (profile.bin, container ProfileData) holds\nsettings and unlocks for the whole account, so it is left alone."
+  },
+  {
+    "id": "black-ops-2",
+    "name": "Call of Duty: Black Ops II (campaign)",
+    "steam_app_id": 202970,
+    "xbox_package": "38985CA0.CallofDutyBlackOps2PCMS",
+    "store_id": "9NFB5MDCWF47",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/black_ops_2.py",
+    "format": "Call of Duty: Black Ops II, campaign (Steam app 202970, Xbox package 38985CA0.CallofDutyBlackOps2PCMS).\n\nThe campaign keeps its files in a 'players' folder:\n\n    Steam  <Steam library>/steamapps/common/Call of Duty Black Ops II/players/   (per PC)\n    Xbox   WGS container 'players', one blob per file, plus a plain-file copy of it\n           in SystemAppData/xgs/<XUID>_<id>/players/ that the game reads\n           (XGameSaveFiles). Both are written together.\n\n    savegame.svg   campaign progress (starts u32 27; level name at offset 32)\n    savegame.foo   campaign profile; stores the owner's SteamID or XUID at offset 64\n                   and a checksum in the first 4 bytes (algorithm unknown)\n    bindings_sp.bdg, user_sp.cgp, user_common.cgp   campaign settings (optional)\n\nThe multiplayer and zombies files are not handled. Files are copied unchanged,\nincluding the owner ID in savegame.foo: shared 100% saves load for other\naccounts on Steam, so the game doesn't reject a foreign owner."
+  },
+  {
+    "id": "ghosts",
+    "name": "Call of Duty: Ghosts (campaign)",
+    "steam_app_id": 209160,
+    "xbox_package": "38985CA0.CallofDutyGhostsPCMS",
+    "store_id": "9PJH49B6K7DD",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/ghosts.py",
+    "format": "Call of Duty: Ghosts, campaign (Steam app 209160, Xbox package 38985CA0.CallofDutyGhostsPCMS).\n\n    Steam  <Steam library>/steamapps/common/Call of Duty Ghosts/players2/savegame.svg   (per PC)\n    Xbox   WGS container 'Gamerprofile_gdk':\n               savegame.svg                    campaign progress\n               save\\internal/snd_restart.svg  restart point for the current mission\n               settings_c.zip.iw6, settings_s.zip.iw6   settings\n           plus the game's own copy of those files in\n           <drive>:/XboxGames/Call of Duty Ghosts/Content/players2/<decimal XUID>/\n\nsavegame.svg is the same IW6 format on both (u32 version 0x47, level name at\noffset 32) with no owner ID and no checksum found, so it is copied unchanged.\nWhen it is replaced, the old restart point is removed because it belongs to the\nprevious save; the game makes a new one when a mission starts. Multiplayer\nprogress is online and isn't handled."
+  },
+  {
+    "id": "control-resonant",
+    "name": "CONTROL Resonant",
+    "steam_app_id": 3669870,
+    "xbox_package": "Remedy.CONTROLResonant",
+    "store_id": "9P092299FSGW",
+    "playstation": [
+      "PPSA34547"
+    ],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/control_resonant.py",
+    "format": "CONTROL Resonant (Steam app 3669870, Xbox package Remedy.CONTROLResonant, Play Anywhere).\n\nEvery save file is a Remedy RMDB blob, identical on both platforms:\n\n    'RMDB'  u32 2  u32 2  u32 crc32(bytes 16..end)  payload...\n\nA save \"slot\" is a set of files. Each save point in it (auto-N, key-<id>,\nreturn) has four parts: -header (u32 Unix time at offset 20, plus the area\npath), -player, -persi-global and -bundle-container. preferences holds the\nsettings (data) and a pointer to the save to continue from (savegame).\n\n    Steam  Steam/userdata/<account id>/3669870/remote/<container>_<blob>\n    Xbox   WGS container <container> with one blob per file, e.g. slot-0 / auto-4-header\n\nThe Xbox build also keeps an 'achievements' container with no Steam\ncounterpart; it is left alone. Saves carry no account ID. Because this is a\nPlay Anywhere title, anything written to Xbox syncs to Xbox consoles too.\n\nPS5 has a console save per container, with the same names and files."
+  },
+  {
+    "id": "crimson-desert",
+    "name": "Crimson Desert",
+    "steam_app_id": 3321460,
+    "xbox_package": "PearlAbyss.CrimsonDesert",
+    "store_id": "9NG592G0W474",
+    "playstation": [
+      "PPSA25286"
+    ],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/crimson_desert.py",
+    "format": "Crimson Desert (Steam app 3321460, Xbox package PearlAbyss.CrimsonDesert).\n\n    Steam  %LOCALAPPDATA%/Pearl Abyss/CD/save/<SteamID64>/slot<N>/lobby.save, save.save\n    Xbox   container slot<N>, blobs 'lobby' and 'save'\n\nBoth files are 'SAVE' v2: a 0x80-byte header (flags, decompressed and stored\nsizes, 16-byte ChaCha20 nonce, 32-byte HMAC-SHA256) then an LZ4-compressed,\nChaCha20-encrypted body. The key is a fixed constant mixed with the header\nversion (see LukeFZ/pycrimson): no account or platform input, so files are\nbyte-identical across Steam and Xbox. Neither file records its slot number, so\na save can go into any slot. lobby holds the menu summary (character, level,\ndisplay name); save holds the game state. Slots 0-2 are manual, 100+ automatic.\n\nPS5 has a console save per slot, with the same two files."
+  },
+  {
+    "id": "cuphead",
+    "name": "Cuphead",
+    "steam_app_id": 268910,
+    "xbox_package": "StudioMDHR.20872A364DAA1",
+    "store_id": "9NJRX71M5X9P",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/cuphead.py",
+    "format": "Cuphead (Steam app 268910, Xbox package StudioMDHR.20872A364DAA1).\n\n    Steam  %APPDATA%/Cuphead/cuphead_player_data_v1_slot_<N>.sav   (per PC)\n    Xbox   one container 'GameSaveContainer' with blobs named without '.sav':\n               cuphead_player_data_v1_slot_<N>   the three save slots\n               cuphead_settings_data_v1          settings (--all)\n               r2|...                            Rewired controller map (left alone)\n\nSaves are plain JSON with the same fields on both stores (a newer build adds a\nfew; Unity fills in missing ones on load). No account ID, and a save doesn't\nrecord its own slot number, so it can move to any slot."
+  },
+  {
+    "id": "darksiders-genesis",
+    "name": "Darksiders Genesis",
+    "steam_app_id": 710920,
+    "xbox_package": "NordicGames.60987E91223DD",
+    "store_id": "9NJ5X04M30HN",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/darksiders_genesis.py",
+    "format": "Darksiders Genesis (Steam app 710920, Xbox package NordicGames.60987E91223DD).\n\nBoth builds run the same Unreal Engine 4.22 game and write the same GVAS files,\nno checksum and no account ID, to the same per-PC folder (the Xbox build does\nnot use Xbox cloud saves):\n\n    %LOCALAPPDATA%/THQ Nordic/Darksiders Genesis/Saved/SaveGames/user/\n        SaveSlot_<N>.sav       profile N+1 on the title screen (three profiles)\n        SaveSlot_<N>.sav.bak   the game's previous copy of that profile\n\nClass /Script/DarksidersGenesis.MayhemSaveGame. A save doesn't record its slot,\nso it can move to any profile. It does list the achievements it has awarded\n(AwardedAchievements); that list is kept as it is."
+  },
+  {
+    "id": "destroy-all-humans",
+    "name": "Destroy All Humans! (2020)",
+    "steam_app_id": 803330,
+    "xbox_package": "NordicGames.DestroyAllHumans",
+    "store_id": "9N7L81J5XW7T",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/destroy_all_humans.py",
+    "format": "Destroy All Humans! (2020) (Steam app 803330, Xbox package NordicGames.DestroyAllHumans).\n\nBoth builds run Unreal Engine 4.22.3 and write identical GVAS files, with the\nsame header and no checksum, to the same per-PC folder:\n\n    %LOCALAPPDATA%/DH/Saved/SaveGames/\n        DevAutoSave_<N>.sav   game progress (class /Script/BFGCore.BFGSaveGame)\n        SaveOptions.sav       settings, key bindings, unlocked skins, last used save\n                              (class /Script/BFGCore.BFGSaveOptions)\n\nThe Xbox build does not use Xbox cloud saves. Saves carry no account ID.\n\nDestroy All Humans! 2 - Reprobed uses the same save classes but Unreal 4.27\nand different worlds, and hangs this game on load, so its saves are refused.\n\nSaveOptions is merged rather than replaced: the target keeps its settings, gains\nthe incoming unlocked skins, and its \"last used save\" points at the newest\nimported save so Continue loads it."
+  },
+  {
+    "id": "dispatch",
+    "name": "Dispatch",
+    "steam_app_id": 2592160,
+    "xbox_package": "AdHocStudio.DispatchSeason1",
+    "store_id": "9NDJSV855T3P",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/dispatch.py",
+    "format": "Dispatch (Steam app 2592160, Xbox package AdHocStudio.DispatchSeason1).\n\nThe usual Unreal layout, one file per Xbox container, same bytes (UE 4.27 GVAS):\n\n    Steam  %LOCALAPPDATA%/Dispatch/Saved/SaveGames/<Name>.sav   (per PC)\n    Xbox   container <Name>, blob 'Data'\n\nSaveSlot<N> (+ _BACKUP) is the save (AdHocSaveGameV2), Index (+ _BACKUP) lists\neach slot's latest scene and save time, so it travels with the saves.\nCloudSettings is settings (--all). Steam also keeps LocalOnly/<SteamID64>/*.bak\ncopies of the same files; they are ignored. No account ID inside the files."
+  },
+  {
+    "id": "ff7-rebirth",
+    "name": "FINAL FANTASY VII REBIRTH",
+    "steam_app_id": 2909400,
+    "xbox_package": "39EA002F.EXED2",
+    "store_id": "9NP9F7WWKRP1",
+    "playstation": [
+      "PPSA08666",
+      "PPSA08668",
+      "PPSA08664",
+      "PPSA08670"
+    ],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/ff7_remake.py",
+    "format": "FINAL FANTASY VII REMAKE INTERGRADE (Steam app 1462040, Xbox package 39EA002F.EXED1).\n\n    Steam  Documents/My Games/FINAL FANTASY VII REMAKE/Steam/<SteamID64>/<name>.sav\n    Xbox   container <name>, blob 'Data'\n\n<name> is ff7remake<NNN> (main game), ff7remakeplus<NNN> (INTERmission) or\nff7remakecommon (shared system data). Steam stores the raw save (9,434,752\nbytes for a slot, starting 00 00 01 00 ... 'RESD'). Xbox wraps the same bytes:\n\n    'bilz'  u32 compressed size  u32 raw size  8 zero bytes  zlib stream\n\nSo Steam -> Xbox compresses and Xbox -> Steam decompresses; the raw save is\nbyte-identical. The game's own deflate output differs from Python's, but it is\nstandard zlib and either decompresses to the same bytes. No account ID inside.\n\nPS4 and PS5 store the raw save too, in a file called <name> without .sav. Every\nplatform has the same size and the same format version (u32 at 0x20: 7 for Remake),\nwhich the game insists on: it reads the progress in any other version as empty.\n\nFINAL FANTASY VII REBIRTH (Steam app 2909400, Xbox package 39EA002F.EXED2).\n\nSame raw save format and naming (ff7rebirth<NNN>, ff7rebirthcommon), but the\nXbox blob is a bare zlib stream with no 'bilz' header, and the game also\nkeeps a plain-file copy under SystemAppData/xgs (written alongside)."
+  },
+  {
+    "id": "ff7-remake",
+    "name": "FINAL FANTASY VII REMAKE INTERGRADE",
+    "steam_app_id": 1462040,
+    "xbox_package": "39EA002F.EXED1",
+    "store_id": "9NRQVQ7ZRM7Z",
+    "playstation": [
+      "CUSA07211",
+      "CUSA07187",
+      "CUSA07052",
+      "CUSA16170",
+      "PPSA01903",
+      "PPSA01911",
+      "PPSA01637",
+      "PPSA01773"
+    ],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/ff7_remake.py",
+    "format": "FINAL FANTASY VII REMAKE INTERGRADE (Steam app 1462040, Xbox package 39EA002F.EXED1).\n\n    Steam  Documents/My Games/FINAL FANTASY VII REMAKE/Steam/<SteamID64>/<name>.sav\n    Xbox   container <name>, blob 'Data'\n\n<name> is ff7remake<NNN> (main game), ff7remakeplus<NNN> (INTERmission) or\nff7remakecommon (shared system data). Steam stores the raw save (9,434,752\nbytes for a slot, starting 00 00 01 00 ... 'RESD'). Xbox wraps the same bytes:\n\n    'bilz'  u32 compressed size  u32 raw size  8 zero bytes  zlib stream\n\nSo Steam -> Xbox compresses and Xbox -> Steam decompresses; the raw save is\nbyte-identical. The game's own deflate output differs from Python's, but it is\nstandard zlib and either decompresses to the same bytes. No account ID inside.\n\nPS4 and PS5 store the raw save too, in a file called <name> without .sav. Every\nplatform has the same size and the same format version (u32 at 0x20: 7 for Remake),\nwhich the game insists on: it reads the progress in any other version as empty."
+  },
+  {
+    "id": "halo-campaign-evolved",
+    "name": "Halo: Campaign Evolved",
+    "steam_app_id": 2806050,
+    "xbox_package": "Microsoft.198377053870B",
+    "store_id": "9N683TDT5M7R",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/halo_campaign_evolved.py",
+    "format": "Halo checkpoints: HALOCEVO + Unreal chunk archive, containing Oodle GVAS.\n\nProgress is ordinary GVAS. Xbox containers have the same names as Steam files.\nCheckpoint player mappings are opaque IDs, not XUIDs or SteamIDs; learn the\nreceiving profile's mapping from its existing checkpoints. Never invent one."
+  },
+  {
+    "id": "kcd2",
+    "name": "Kingdom Come: Deliverance II",
+    "steam_app_id": 1771300,
+    "xbox_package": "DeepSilver.77536C3FE941",
+    "store_id": "9N4W31HSMVVD",
+    "playstation": [
+      "PPSA21704",
+      "PPSA21705",
+      "PPSA21881"
+    ],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/kcd2.py",
+    "format": "Kingdom Come: Deliverance II (Steam app 1771300, Xbox package DeepSilver.77536C3FE941).\n\nSaves are grouped into playthroughs (\"playlines\"):\n\n    Steam  %USERPROFILE%/Saved Games/kingdomcome2/saves/playline<N>/*.whs   (per PC)\n    Xbox   WGS container 'saves/playline<N>', one blob per .whs file\n\nA .whs file is the same on both: 0xFFFFFFFF, u32 length, an XML\n<C_SaveGameDescription> (save id and type, time, level, build, DLCs and PC mods\nused), then compressed game data. There is no account ID (PlayerId is 0) and\nno playline number inside, so a playthrough can be imported into any free\nplayline. Newer builds load older saves. Profiles/settings are left alone.\n\nDownloads often hold hundreds of saves; only the ones asked for (--only / the\nnewest by default) need to go across, which also keeps the Xbox cloud quota in\ncheck.\n\nPS5 has a console save per playthrough, also called playline<N>, with the same .whs\nfiles. Only their end differs: '0XBP', then on PC the MD5 of the whole file (with\nthese 16 bytes as zeros), then 44 zeros. PS5 leaves the MD5 out. As documented by\nPatronini/SaveSmith."
+  },
+  {
+    "id": "kh1525",
+    "name": "KINGDOM HEARTS -HD 1.5+2.5 ReMIX-",
+    "steam_app_id": 2552430,
+    "xbox_package": "39EA002F.KH1.52.5",
+    "store_id": "9PHFH70F3ZRW",
+    "playstation": [
+      "CUSA05933",
+      "CUSA05786",
+      "CUSA05409",
+      "PPSA35901"
+    ],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/kh1525.py",
+    "format": "KINGDOM HEARTS -HD 1.5+2.5 ReMIX- (Steam app 2552430, Xbox package 39EA002F.KH1.52.5).\n\nEach game in the collection keeps all its saves in one archive of PS2-style\nentries (name, dates, length; 0x158 bytes each) followed by fixed-size slots:\n\n    game                   entries  slot size  Steam file        Xbox container (one blob, same name)\n    KH Final Mix           200      0x16C40    KHFM_WW.png       KH1SaveData/SAVE0.DAT\n    KH Re:Chain of Mem.    100      0x3A30     KHReCoM_WW.png    ReCOMSaveData/SAVE0.DAT\n    KH II Final Mix        100      0x10FC0    KHIIFM_WW.png     KH2SaveData/SAVE0.DAT\n\nSteam (and Epic) put the archive in a 'sqEX' chunk of a real PNG: 16 constant\nbytes, then the entry table with its first 0xF0 bytes XORed with a 16-byte key\nstored in entry 0's (otherwise zero) padding at 0xE0, then the slots. The Steam\nbuild also hides entry 0's name and dates under a second fixed key and leaves\nits length field 0. Xbox stores the plain archive behind the MD5 of everything\nafter the first 16 bytes; KH Final Mix's archive is also zlib-compressed (u32\ncompressed size at 16, the stream at 32) and the blob padded to 16 MiB.\n\nPS4 stores the plain archive with a smaller table: an entry ends after its 0x58 used\nbytes, without the 0x100 of padding. Each file's size tells which game it is from.\n\nA logical save here is one game's whole archive (Save.parts['Archive'], the\nplain table + slots + zero tail), so importing a downloaded set replaces that\ngame's saves as a set. The launcher's own save (MareSaveData) and config1525\nare left alone. PC and PS4 formats as read by Xeeynamo/KingdomSaveEditor (GPL-3.0;\nsee THIRD_PARTY_NOTICES.md)."
+  },
+  {
+    "id": "kh3",
+    "name": "KINGDOM HEARTS III + Re Mind",
+    "steam_app_id": 2552450,
+    "xbox_package": "39EA002F.KH3REMIND",
+    "store_id": "9MW28SRLC7XR",
+    "playstation": [
+      "CUSA12031",
+      "CUSA12025",
+      "CUSA11060",
+      "CUSA15072",
+      "PPSA35998",
+      "PPSA35999"
+    ],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/kh3.py",
+    "format": "KINGDOM HEARTS III + Re Mind (Steam app 2552450, Xbox package 39EA002F.KH3REMIND).\n\n    Steam  Documents/My Games/KINGDOM HEARTS III/Steam/<SteamID64>/SaveGames/kh3sv2/data/\n               KHIII_slot<N>.bin, KHIII_system.bin\n    Epic   Documents/KINGDOM HEARTS III/Epic Games Store/1638/SaveGames/kh3sv2/data/ (same files)\n    Xbox   container kh3sv2/data: blobs slot<N>.bin, system.bin and a 1-byte _ph_ placeholder;\n           container kh3setting/data holds GameSettings.dat (left alone)\n\nA save is an 'S@vE' structure: u32 file size at 4, version 5.2 at 8, CRC-32 at\n0x0C over the file-size bytes from 0x10. Xbox (and PlayStation) store it bare,\n0x10 + file size bytes long. Steam and Epic wrap it: zero-pad to 16 bytes,\nAES-256-ECB, then 0x08 and the MD5 of the first file size + 16 bytes. The AES key\nis 32 characters picked from a fixed table by a fixed mask XORed with the\nowner's account ID: the SteamID64 in decimal on Steam, and the constant 1638\nfor every Epic install. So a Steam save is bound to its account and has to be\nre-encrypted for the receiving one. Format as documented by\nthirteenth-order/kh3-save-editor (see THIRD_PARTY_NOTICES.md).\n\nsystem.bin is game-wide data and settings, not an index of the slots, so it is\nonly copied with --all.\n\nPS4 and PS5 store the same bare save, but nobody has written down what they call the\nfiles, so Savebridge goes by the S@vE header and takes the slot from the name."
+  },
+  {
+    "id": "mgs-delta",
+    "name": "METAL GEAR SOLID Δ: SNAKE EATER",
+    "steam_app_id": 2417610,
+    "xbox_package": "KonamiDigitalEntertainmen.RG5",
+    "store_id": "9PJLN214RTKQ",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/mgs_delta.py",
+    "format": "METAL GEAR SOLID Δ: SNAKE EATER (Steam app 2417610, Xbox package RG5).\n\nBoth builds store the same Unreal Engine GVAS SaveGame bytes, followed by an\n18-byte trailer:\n\n    u64 magic    0xD42AEE521DA13C62\n    u64 check    CityHash64(everything before the trailer), obfuscated\n    u8  zero\n    u8  version  Steam writes 2, Xbox writes 1\n\nVersion 1 stores ``hash ^ magic ^ 0x100``; version 2 adds two rotate/xor\nrounds. The game reads either, but each build writes its own, so conversions\nre-encode the trailer to the target platform's version.\n\nSteam keeps two alternating copies of each save (<name>_0.sav, <name>_1.sav) in\n%LOCALAPPDATA%/MGSDelta/Saved/SaveGames/<SteamID64>/. Xbox keeps one container\nper save; slot containers are named SaveGames<NN><24 hex chars>, where the\nsuffix is a unique id the save data never refers to.\n\nNothing in the save data refers to the owning account."
+  },
+  {
+    "id": "mouse-pi",
+    "name": "MOUSE: P.I. For Hire",
+    "steam_app_id": 2416450,
+    "xbox_package": "PlaySideStudiosLTD.MOUSEP.I.ForHire",
+    "store_id": "9P7522HWD0NH",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/mouse_pi.py",
+    "format": "MOUSE: P.I. For Hire (Steam app 2416450, Xbox package PlaySideStudiosLTD.MOUSEP.I.ForHire).\n\n    Steam  %USERPROFILE%/AppData/LocalLow/Fumi Games/MOUSE/Save/*.rsf    (per PC)\n           %USERPROFILE%/AppData/LocalLow/Fumi Games/MOUSE/Local/*.rsf\n    Xbox   one container 'MouseContainer' holding all of those files, flat\n\nFiles are the same on both (a Unity game):\n    save<N>.rsf, checkpoint<N>.rsf, auto.rsf   game saves (.NET-serialized\n                                               SaveSystem.GameMetadata + data)\n    profile.rsf (+ _backup)    JSON: \"a\"/\"b\" = save that Continue loads,\n                               \"c\" settings, \"d\" bindings, \"f\" achievement\n                               counters, \"g\" collection progress\n    local-profile.rsf (+ _backup)   JSON machine settings (resolution etc.)\n\nLogical saves: 'game' (all save/checkpoint/auto files, replaced as a set so two\nplaythroughs never mix), 'profile' (merged: the target keeps its settings and\nachievement counters and only takes the Continue pointer), 'local' (--all).\nNo account ID anywhere."
+  },
+  {
+    "id": "onimusha",
+    "name": "Onimusha: Way of the Sword",
+    "steam_app_id": 2638890,
+    "xbox_package": "F024294D.63383C66B8708",
+    "store_id": "9PJMHTRC9WKB",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/re_engine.py",
+    "format": "Capcom RE Engine games: DSSS-encrypted saves tied to an account ID.\n\n    Steam  Steam/userdata/<account id>/<app id>/remote/win64_save/data<X>.bin\n    Xbox   container SaveData<X>, one blob SaveData<X>\n           (X is e.g. 001Slot: data001Slot.bin <-> SaveData001Slot)\n\nBoth stores use the same DSSS format (see ``savebridge.dsss``); only the\naccount ID the file is encrypted with differs. On Steam that is the SteamID's\n32-bit account ID. On Xbox it is a Steam-style 32-bit number Capcom assigns to\nthe Xbox account, unrelated to the XUID, so it is recovered from one of the\naccount's existing saves (a 2^32 search, a few seconds with the native helper)\nand remembered in %LOCALAPPDATA%/savebridge/dsss-ids.json.\n\nSaves are stored decrypted in ``Save.parts['Data']``; ``rebind`` picks the\nreceiving account's ID and writing encrypts for it."
+  },
+  {
+    "id": "samson",
+    "name": "Samson: A Tyndalston Story",
+    "steam_app_id": 3634520,
+    "xbox_package": "29692LiquidSwords.CriminalJustice",
+    "store_id": "9N906GTHNF1S",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/samson.py",
+    "format": "Samson: A Tyndalston Story (Steam app 3634520, Xbox package 29692LiquidSwords.CriminalJustice).\n\nBoth builds run Unreal Engine 5.7 and write the same GVAS files, with the same\ncustom-version tables, no checksum and no account ID:\n\n    Steam  %LOCALAPPDATA%/Samson/Saved/SaveGames/<Name>.sav   (per PC)\n    Xbox   container <Name>, blob 'Data'\n\nThere is a single save slot made of three files that must travel together:\nSaveGame (current state), SaveGame_Checkpoint_StartOfDay (restart point) and\nSaveGameManifest (the menu summary: difficulty, day, level, debt, time played,\nbuild). Settings and key bindings are optional."
+  },
+  {
+    "id": "silent-hill-2",
+    "name": "SILENT HILL 2",
+    "steam_app_id": 2124490,
+    "xbox_package": "KonamiDigitalEntertainmen.SILENTHILL2",
+    "store_id": "9PNVDQKPJRQV",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/silent_hill_2.py",
+    "format": "SILENT HILL 2 (2024 remake) (Steam app 2124490, Xbox package KonamiDigitalEntertainmen.SILENTHILL2).\n\nThe usual Unreal layout, one file per Xbox container:\n\n    Steam  %LOCALAPPDATA%/SilentHill2/Saved/SaveGames/<SteamID64>/<Name>.sav\n    Xbox   container <Name>, blob 'Data'\n\nSaveGameData_<N> uses the game's own 'VASb' wrapper: u32 header length,\nu16 1, u16 0xDEAD, the SaveGame class (/Script/SHProto.SHSaveGame), a save\npoint GUID and the map name, then a compressed body. The other files\n(PlayerProfile, PersistentData, InputRebinding, UcaSave) are plain UE 5.1 GVAS.\nNo account ID in the readable parts; files copy unchanged."
+  },
+  {
+    "id": "dawnwalker",
+    "name": "The Blood of Dawnwalker",
+    "steam_app_id": 3751260,
+    "xbox_package": "NAMCOBANDAIGamesInc.TheBloodofDawnwalker",
+    "store_id": "9MVWT39J9R2C",
+    "playstation": [],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/dawnwalker.py",
+    "format": "The Blood of Dawnwalker (Steam app 3751260, Xbox package NAMCOBANDAIGamesInc.TheBloodofDawnwalker).\n\nEach save is three files, byte-identical on both platforms apart from naming:\n\n    Steam  %LOCALAPPDATA%/Dawnwalker/Saved/SaveGames/<Name>.sav / .meta / .png   (per PC)\n    Xbox   container <Name>, blobs Data / Meta / SaveIcon\n\n<Name> is ManualSave<N>, Autosave<N> or FinalAutosave. The .sav is Rebel\nWolves' chunked DSAV format (no account ID, and it doesn't record its own slot\nname). The .meta is JSON the load menu reads: day, play time, date, build and\nsave version, plus SaveName/Type/TypeString, which must match the slot. So\nmoving a save to another slot rewrites only those three meta fields.\n\nThe Xbox-only RebelSettings container (settings) is left alone."
+  },
+  {
+    "id": "witcher3",
+    "name": "The Witcher 3: Wild Hunt",
+    "steam_app_id": 292030,
+    "xbox_package": "CDPROJEKTSA.Witcher3GOTY",
+    "store_id": "C261457LCNMJ",
+    "playstation": [
+      "CUSA00527",
+      "CUSA01439",
+      "CUSA01440",
+      "CUSA01441",
+      "CUSA01470",
+      "CUSA01490",
+      "CUSA05571",
+      "CUSA05572",
+      "CUSA05573",
+      "CUSA05574",
+      "CUSA05644",
+      "CUSA05725",
+      "PPSA03972",
+      "PPSA03977",
+      "PPSA04018",
+      "PPSA04019",
+      "PPSA04021",
+      "PPSA10407",
+      "PPSA10408",
+      "PPSA10409",
+      "PPSA10410",
+      "PPSA10412"
+    ],
+    "loaded_in_game": [
+      "steam-to-xbox"
+    ],
+    "code": "savebridge/games/witcher3.py",
+    "format": "The Witcher 3: Wild Hunt (Steam app 292030, Xbox package CDPROJEKTSA.Witcher3GOTY).\n\n    Steam  Documents/The Witcher 3/gamesaves/<Name>.sav + <Name>.png   (per PC)\n    Xbox   container <Name>, blobs sav, scr (the .png), meta, con\n\n<Name> is e.g. ManualSave_1a2b3c_4d5e6f00_7a8b9c0 (also AutoSave, QuickSave,\nCheckPoint). The .sav is the same on both stores: 'SNFHFZLC', a chunk count,\nthe data offset (0xC0C), then per chunk (compressed size, decompressed size,\nend offset) and LZ4 blocks. Steam fills in every end offset; the Xbox build\nleaves the last one 0. Inside is the 'SAV3' body: save version, game version, then\nvariables whose names live in a 'MANU' string table at the end.\n\nXbox adds two small blobs:\n\n- meta: JSON with the build IDs, gameVersion and saveVersion (NUL-terminated).\n  Taken from one of the account's own saves, so it names the installed build.\n- con: the install chunks the save needs, 'content0\\0content1\\0...', i.e. the\n  contentN entries set in the save's ContentTaintedFlags. A late-game save\n  needs more of the game installed than a prologue save.\n\nNo account ID anywhere. The Xbox-only input and settings containers are left alone.\n\nPlayStation keeps all saves in one console save, next to user.settings: per save a\n.sav with the Xbox layout, and a .req with the install chunks as text\n('content0;content1;'). There is no picture. The names have dots and other words for\nthe kinds of save (Manual.1a2b3c.4d5e6f00.7a8b9c0.sav, CheckPt...). As documented by\nJKamsker/PS5SaveGame-Toolkit and, for the same names on Switch, cahian/w3save."
+  }
+]
