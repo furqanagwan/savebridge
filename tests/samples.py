@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from savebridge.games import Save
 from savebridge.games import bioshock_infinite as bioshock, kh1525 as k1525
-from tests import (test_beast_of_reincarnation as beast, test_bioshock_infinite as infinite, test_black_ops_2 as bo2,
-                   test_control_resonant as control, test_crimson_desert as crimson, test_cuphead as cuphead,
+from tests import (test_beast_of_reincarnation as beast, test_bioshock_2 as bioshock2, test_bioshock_infinite as infinite,
+                   test_black_ops_2 as bo2, test_control_resonant as control, test_crimson_desert as crimson, test_cuphead as cuphead,
                    test_darksiders_genesis as darksiders, test_dawnwalker as dawnwalker, test_dispatch as dispatch,
                    test_ff7_remake as ff7, test_ghosts as ghosts, test_halo_campaign_evolved as halo,
                    test_kcd2 as kcd2, test_kh1525 as kh1525, test_kh3 as kh3, test_mouse_pi as mouse,
@@ -29,6 +29,7 @@ def _mouse() -> list[Save]:
 
 SAMPLES = {
     'beast-of-reincarnation': lambda: one('borSaveDataNormal_0', Data=beast.sav(b'x')),
+    'bioshock-2': lambda: [Save(bioshock2.NAME, bioshock2.parts())],
     'bioshock-infinite': lambda: one(bioshock.steam_key(infinite.STORE + '_10.bkm'), data=infinite.xbox_save()),
     'black-ops-2': lambda: [Save('campaign', {'savegame.svg': bo2.svg('angola'), 'savegame.foo': bo2.foo(12345)})],
     'control-resonant': lambda: [Save('slot-0', control.save_point('auto-1', 1790000000))],

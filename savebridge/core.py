@@ -7,7 +7,9 @@ import os
 import re
 import tempfile
 import zipfile
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from . import consoles, platforms
@@ -15,9 +17,18 @@ from .games import Game, ReadResult, Save, SaveError
 from .platforms import (Account, LocalAccount, SteamAccount, XboxAccount, active_steam_user,
                         backup, long_path, parse_steam_id, parse_xuid, running_processes,
                         steam_users, xbox_accounts)
-from .wgs import WgsError, WgsStore
+from .wgs import WgsError, WgsStore, filetime
 
 MAX_IMPORT_FILE = 64 * 1024 * 1024
+TMP = '.savebridge-tmp'
+
+
+def _read_files(files: list[Path]) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in files}
+
+
+def _changed(files: list[Path]) -> float:
+    return max(p.stat().st_mtime for p in files)
 
 
 @dataclass
@@ -26,6 +37,7 @@ class Target:
     game: Game
     platform: str  # 'steam' or 'xbox'
     account: Account
+    xgs: Path | None = None  # where the xgs copy is, if not next to the wgs folder
 
     @property
     def uses_wgs(self) -> bool:
@@ -51,31 +63,62 @@ class Target:
         """The plain-file copy of the Xbox saves some games use (XGameSaveFiles), if any."""
         if not self.uses_wgs:
             return None
-        p = self.io_path.parent.parent / 'xgs' / self.io_path.name
+        p = self.xgs or self.io_path.parent.parent / 'xgs' / self.io_path.name
         return p if p.is_dir() else None
 
-    def _blobs(self, store: WgsStore, e) -> dict[str, bytes]:
-        """A container's blobs, from the xgs copy the game uses when there is one."""
-        mirror = self.xgs_path / e.name if self.xgs_path else None
-        if mirror and mirror.is_dir():
-            return {p.name: p.read_bytes() for p in mirror.iterdir() if p.is_file()}
-        return store.read_blobs(e)
+    def _xgs_files(self, live: Iterable[str]) -> dict[str, list[Path]]:
+        """The xgs copy's files by container, which is the folder they are in."""
+        root, known = self.xgs_path, {name.lower(): name for name in live}
+        out: dict[str, list[Path]] = {}
+        for p in sorted(root.rglob('*')) if root else []:
+            if p.is_file() and p.parent != root and p.suffix != TMP:
+                name = p.parent.relative_to(root).as_posix()
+                out.setdefault(known.get(name.lower(), name), []).append(p)
+        return out
+
+    def containers(self) -> dict[str, tuple[int, Callable[[], dict[str, bytes]]]]:
+        """The containers of an Xbox store: when each changed, and a function that reads its blobs,
+        from the xgs copy the game uses when there is one."""
+        store, root = WgsStore(self.io_path), self.xgs_path
+        live = {e.name: e for e in store.live_entries()}
+        plain = self._xgs_files(live)
+        out = {}
+        for name, e in live.items():
+            if name in plain:
+                out[name] = e.mtime, partial(_read_files, plain[name])
+            elif not (root and (root / name).is_dir()):  # an empty folder: deleted in the game
+                out[name] = e.mtime, partial(store.read_blobs, e)
+        for name, files in plain.items():  # saved, but not in wgs yet
+            out.setdefault(name, (filetime(_changed(files)), partial(_read_files, files)))
+        return out
+
+    def _unsynced(self, store: WgsStore) -> dict[str, dict[str, bytes]]:
+        """Containers that the game saved only in the xgs copy. Windows takes them over into wgs
+        when the game ends, but sometimes it doesn't."""
+        live = {e.name: e for e in store.live_entries()}
+        out = {}
+        for name, files in self._xgs_files(live).items():
+            e = live.get(name)
+            if e and _changed(files) <= store.written(e):
+                continue
+            blobs = _read_files(files)
+            if e is None or blobs != store.read_blobs(e):
+                out[name] = blobs
+        return out
 
     def read(self) -> ReadResult:
         if not self.uses_wgs:
             if not self.io_path.is_dir():
                 return ReadResult()
             return self.game.read_files(self.platform, self.io_path)
-        r = ReadResult()
-        store = WgsStore(self.io_path)
-        for e in store.live_entries():
+        found, warnings = [], []
+        for name, (changed, blobs) in self.containers().items():
             try:
-                saves = self.game.decode_xbox_all(e.name, self._blobs(store, e))
+                found += [(s, changed) for s in self.game.decode_xbox_all(name, blobs())]
             except (SaveError, WgsError, OSError) as ex:
-                r.warnings.append(f'{e.name}: {ex}')
-                continue
-            for s in saves:
-                r.offer(s, (s.created or dt.datetime.min, e.mtime))
+                warnings.append(f'{name}: {ex}')
+        r = self.game.join_xbox(found)
+        r.warnings[:0] = warnings
         return r
 
     # ---- write --------------------------------------------------------------
@@ -95,21 +138,22 @@ class Target:
             for s in saves:
                 self.game.write_files(self.platform, self.io_path, s)
             return
-        store = WgsStore(self.io_path)
-        live = {e.name: e for e in store.live_entries()}
+        store, there = WgsStore(self.io_path), self.containers()
+        # What the game saved last must not get lost next to our newer changes.
+        unsynced = self._unsynced(store)
         changes: dict[str, dict[str, bytes]] = {}
-        reserved = {}
+        reserved = dict.fromkeys(unsynced, next((e.reserved for e in store.live_entries()), 0))
         for s in saves:
-            name = self.game.xbox_container(s.key, [*live, *changes])
-            if name not in changes:
-                # Some games keep several logical saves in one container; keep the rest.
-                keep = self.game.xbox_keep_other_blobs and name in live
-                changes[name] = self._blobs(store, live[name]) if keep else {}
-            changes[name].update(self.game.encode_xbox(s))
-            for stale in self.game.xbox_stale_blobs(s):
-                changes[name].pop(stale, None)
-            reserved[name] = self.game.xbox_reserved(s.key)
-        store.write(changes, reserved)
+            for name, blobs in self.game.encode_xbox_all(s, [*there, *changes]).items():
+                if name not in changes:
+                    # Some games keep several logical saves in one container; keep the rest.
+                    keep = self.game.xbox_keep_other_blobs and name in there
+                    changes[name] = there[name][1]() if keep else {}
+                changes[name].update(blobs)
+                for stale in self.game.xbox_stale_blobs(s):
+                    changes[name].pop(stale, None)
+                reserved[name] = self.game.xbox_reserved(s.key)
+        store.write(unsynced | changes, reserved)
         for name, blobs in changes.items():
             mirror = self.game.xbox_mirror(self.account, name)
             if mirror is None:
@@ -122,18 +166,18 @@ class Target:
             for blob, data in blobs.items():
                 p = mirror / blob.replace('\\', '/')
                 p.parent.mkdir(parents=True, exist_ok=True)
-                tmp = p.with_name(p.name + '.savebridge-tmp')
+                tmp = p.with_name(p.name + TMP)
                 tmp.write_bytes(data)
                 os.replace(tmp, p)
         if self.xgs_path:
             for name, blobs in changes.items():
                 folder = self.xgs_path / name
-                folder.mkdir(exist_ok=True)
+                folder.mkdir(parents=True, exist_ok=True)
                 for p in folder.iterdir():
                     if p.is_file() and p.name not in blobs:
                         p.unlink()
                 for blob, data in blobs.items():
-                    tmp = folder / f'{blob}.savebridge-tmp'
+                    tmp = folder / f'{blob}{TMP}'
                     tmp.write_bytes(data)
                     os.replace(tmp, folder / blob)
 
@@ -372,5 +416,5 @@ def read_backup(game: Game, b: Backup) -> ReadResult:
         with zipfile.ZipFile(long_path(b.path)) as z:
             z.extractall(root)
         if owner.uses_wgs:
-            return Target(game, 'xbox', XboxAccount(owner.account.xuid, Path(tmp))).read()
+            return Target(game, 'xbox', XboxAccount(owner.account.xuid, Path(tmp)), root / 'xgs').read()
         return game.read_files(b.platform, root)

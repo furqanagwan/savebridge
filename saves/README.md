@@ -76,10 +76,12 @@ If a save looks suspicious, please
 ## Privacy
 
 Saves can hold account IDs or names. Savebridge looks for your SteamID, Xbox user
-ID and Windows user name, and for any email address or user folder, and refuses
-to package the save if it finds one. Uploads are checked again for anything that
-looks like that. Some games compress their saves, which hides such things, so
-share only what you are comfortable with. The author name you give is published with the save.
+ID, Windows user name and the name of your PC, and for any email address or user
+folder, and refuses to package the save if it finds one. Uploads are checked again
+for anything that looks like that. BioShock 2 puts the name of the PC into every
+save; there, Savebridge removes it instead. Some games compress their saves, which
+hides such things, so share only what you are comfortable with. The author name you
+give is published with the save.
 
 ## Versions
 

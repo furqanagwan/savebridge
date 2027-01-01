@@ -53,9 +53,11 @@ GENERIC = [
     ('a SteamID', re.compile(rb'7656119\d{10}')),
     ('an Xbox user ID', re.compile(rb'2533274\d{9}')),
     ('a Windows user folder', re.compile(rb'[A-Za-z]:[\\/]{1,2}Users[\\/]{1,2}[^\\/\x00]{2,}', re.I)),
-    ('a Windows user folder', re.compile('[A-Za-z]:\\\\Users\\\\'.encode('utf-16-le'), re.I)),
-    ('an email address', re.compile(rb'[A-Za-z0-9._%+-]{2,}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')),
+    # Only with a usual ending: in the millions of bytes of a save, any ending turns up by chance.
+    ('an email address', re.compile(rb'[A-Za-z0-9._%+-]{2,}@(?:[A-Za-z0-9-]{2,}\.)+(?:com|net|org|edu|gov|info|biz|dev'
+                                    rb'|app|xyz|online|live|email|cloud|[a-z]{2})(?![A-Za-z0-9])')),
 ]
+WIDE = re.compile(rb'(?:[ -~]\0){5,}')     # text with two bytes per letter
 
 
 def possible_binary_ids(saves: list[Save]) -> list[str]:
@@ -74,7 +76,7 @@ def possible_binary_ids(saves: list[Save]) -> list[str]:
 
 
 def local_ids() -> dict[str, list[bytes]]:
-    """This PC's account IDs and user name, in the encodings saves tend to use."""
+    """This PC's account IDs and names, in the encodings saves tend to use."""
     from .platforms import STEAM_ID64_BASE, steam_users, xbox_accounts
     out: dict[str, list[bytes]] = {}
     for a in steam_users():
@@ -87,9 +89,11 @@ def local_ids() -> dict[str, list[bytes]]:
                 [str(a.xuid).encode(), f'{a.xuid:016X}'.encode(), struct.pack('<Q', a.xuid)])
     except OSError:
         pass
-    user = os.environ.get('USERNAME', '')
-    if len(user) >= 4:
-        out.setdefault('your Windows user name', []).extend([user.encode(), user.encode('utf-16-le')])
+    for what, name in (('your Windows user name', os.environ.get('USERNAME', '')),
+                       ("your PC's name", os.environ.get('COMPUTERNAME', ''))):
+        for form in {name, re.sub(r'[\W_]', '', name)}:   # Unreal keeps only letters and digits
+            if len(form) >= 4:
+                out.setdefault(what, []).extend([form.encode(), form.encode('utf-16-le')])
     return out
 
 
@@ -99,9 +103,10 @@ def privacy_findings(saves: list[Save], personal: dict[str, list[bytes]] | None 
     findings = []
     for s in saves:
         for part, data in s.parts.items():
-            kinds = {label for label, rx in GENERIC if rx.search(data)}
+            texts = data, b'\0'.join(m.group()[::2] for m in WIDE.finditer(data))
+            kinds = {label for label, rx in GENERIC if any(rx.search(t) for t in texts)}
             for label, needles in (personal or {}).items():
-                if any(n and n in data for n in needles):
+                if any(n and n in t for n in needles for t in texts):
                     kinds.add(label)
             findings += [f'{s.key}/{part}: contains {k}' for k in sorted(kinds)]
     return findings
@@ -176,8 +181,14 @@ def check_folder(library: Path, folder: Path) -> Report:
     if plugin is None:
         report.problems.append('this game is not one that Savebridge supports')
     else:
-        report.problems += [f'{s.key} does not look like a save of {plugin.name}'
-                            for s in saves if not package.belongs(plugin, s)]
+        for s in saves:
+            try:
+                if not package.belongs(plugin, s):
+                    raise SaveError(f'does not look like a save of {plugin.name}')
+                if plugin.for_sharing(s) != s:
+                    raise SaveError('is not in the form that Savebridge shares it in')
+            except SaveError as e:
+                report.problems.append(f'{s.key} {e}')
     report.problems += privacy_findings(saves)
     report.notes += possible_binary_ids(saves)
     return report

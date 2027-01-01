@@ -1,6 +1,6 @@
 # How Xbox PC saves work: research notes
 
-What converting 23 games between Steam and the Xbox PC app has shown about
+What converting 24 games between Steam and the Xbox PC app has shown about
 how Xbox PC (Game Pass / Microsoft Store) games store saves, how that differs
 from Steam, and what it takes to move a save across. The first half covers
 general findings; the second half is a per-game reference.
@@ -47,7 +47,7 @@ Variations seen:
 | Where | Games | Notes |
 |---|---|---|
 | `wgs` containers only | most | the standard case |
-| `wgs` **plus** `SystemAppData\xgs\<XUID>_<id>\<container>\<blob>` | Black Ops II, FF7 Rebirth | "XGameSaveFiles": plain-file copies the game reads first. Both copies must be written, or the game loads the stale one. |
+| `wgs` **plus** `SystemAppData\xgs\<XUID>_<id>\<container>\<blob>` | Black Ops II, FF7 Rebirth, BioShock 2 and Infinite | "XGameSaveFiles": plain-file copies the game reads first. Both copies must be written, or the game loads the stale one. |
 | `wgs` **plus** a copy in the install folder | CoD: Ghosts (`<drive>:\XboxGames\<game>\Content\players2\<decimal XUID>\`) | the game keeps its own mirror and prefers it |
 | plain files, no `wgs` | Destroy All Humans! (2020) | the Xbox build writes the same per-PC folder as Steam, so no cloud sync |
 
@@ -118,6 +118,11 @@ locally, but the app gets stuck on "Synchronizing" forever.
   menu, quit from the menu. If the game's process hangs on exit (seen with
   Onimusha), the upload waits until the process is ended in Task Manager.
 - If the Xbox app reports a conflict, keep the copy on this PC.
+- **The newest save can be missing in `wgs`.** In games with an `xgs` copy, the
+  game writes only there, and Windows takes the changes into `wgs` when the game
+  ends. After one session of BioShock 2 it hadn't done so 40 minutes later.
+  Savebridge therefore reads both, and when it writes, it also takes what is
+  newer in `xgs` into `wgs`.
 
 Restoring a backup follows the same rules: Savebridge writes the backed-up
 saves back as new versions instead of unzipping old files over new ones, which
@@ -129,6 +134,7 @@ would bring back stale ETags.
 |---|---|
 | One container per save file, one blob `Data` (the Unreal Engine default) | Samson, Dispatch, Beast of Reincarnation, SILENT HILL 2, FF7 Remake / Rebirth, METAL GEAR SOLID Δ (container names add a random suffix) |
 | One container per save, several blobs (one per file) | Crimson Desert (`slot<N>`: `lobby`, `save`), CONTROL (`slot-<N>`: one blob per save-point part), The Blood of Dawnwalker (`Data`, `Meta`, `SaveIcon`) |
+| Several containers per save, one blob `data` each | BioShock 2 (`BIO2_SaveGames/<name>.bsh` and two in `BIO2_SaveGames/<name>/`) |
 | One container, every file a blob | Cuphead (`GameSaveContainer`), MOUSE: P.I. For Hire (`MouseContainer`), Black Ops II (`players`), Ghosts (`Gamerprofile_gdk`) |
 | Container named after the Steam sub-folder | Kingdom Come: Deliverance II (`saves/playline<N>`, one blob per `.whs`) |
 | Container and blob both named after the file | Capcom RE Engine (`data001Slot.bin` → container and blob `SaveData001Slot`) |
@@ -140,7 +146,8 @@ When several saves share a container, writing one must keep the other blobs
 
 | Difference | Games |
 |---|---|
-| **None**: identical bytes | 13 of 17 games |
+| **None**: identical bytes | most |
+| Steam packs the files of a save into one | BioShock 2 (section 12) |
 | Compression | FF7 Remake (Xbox: `bilz` header + zlib; Steam: raw), FF7 Rebirth (Xbox: bare zlib) |
 | MD5 in front (Steam only), format marker | BioShock Infinite (section 12) |
 | Checksum trailer version | METAL GEAR SOLID Δ (CityHash64 trailer, obfuscated differently: Steam v2, Xbox v1) |
@@ -617,6 +624,50 @@ Xbox adds two blobs:
 
 No account ID. Re-encoding the account's own Xbox saves reproduces all four
 blobs byte for byte.
+
+### BioShock 2: Legacy Edition (Remastered)
+
+| | Steam | Xbox |
+|---|---|---|
+| Location | `Documents\BioshockHD\Bioshock2\SaveGames\`, per PC | `wgs` plus an `xgs` copy |
+| Save | `<name>.bsb` | containers `BIO2_SaveGames/<name>.bsh`, `BIO2_SaveGames/<name>/DLContentInfo.pkg` and `BIO2_SaveGames/<name>/mainSave.bsg`, each with one blob `data` |
+| Not part of a save | `Ach.cache` (counters for achievements) | container `Bio2UserSettings.xb1` (settings) |
+
+Both stores also have Minerva's Den, which uses the same kind of save. `<name>` is
+the time of the save (`1_2_2020_3_4_5`: January 2, 3:04:05), or `AutoSave`,
+`QuickSave` or `DLCAutoSave`. A `.bsb` is the files of one save in a row:
+
+```
+text   <name>
+text   label: "Ghetto - 1/2/2020 3:04:05"   (on Xbox the .bsh file, as plain ASCII)
+data   DLContentInfo.pkg
+index  number of files that follow: 1
+text   "mainSave.bsg"
+data   mainSave.bsg
+```
+
+An `index` is Unreal's compact index: the first byte has a sign (bit 7), "more"
+(bit 6) and 6 bits of the number, every other byte "more" (bit 7) and 7 bits. A
+`text` is an index with the number of characters including the NUL, and then
+UTF-16. `data` is an index with the size, and then the bytes.
+
+The files themselves are the same on both stores: Unreal Engine 2 packages,
+version 143, licensee 59. `mainSave.bsg` is the whole level, 5 to 10 MB, packed into
+zlib blocks of 32 KB (level 6). Saves from Steam in 2021 and from Xbox in 2026 had
+512 kinds of objects in common, and none of them had a property of another type.
+
+- **No account ID**, and every save stands on its own. So saves are added next to
+  the player's, and automatic ones get a name with their time like any other save.
+- **The name of the PC is in every save**, in `LevelInfo.ComputerName`, with only
+  its letters and digits. A search doesn't find it, because it is packed.
+  Savebridge unpacks saves that are shared and replaces it.
+- The index entries of this game have 1 in the reserved field. In BioShock
+  Infinite, which uses `xgs` too, it is 0.
+- The Legacy Edition has new things to collect (`NarrativeCollectible...`) that
+  older saves don't know. They may be missing in levels that such a save has
+  already visited.
+
+Loading a converted save in the game hasn't been tried yet.
 
 ### BioShock Infinite
 

@@ -27,6 +27,7 @@ to Steam works for all of them, but is only tested with made-up saves.
 | Game | Steam → Xbox | PlayStation (experimental) |
 |---|---|---|
 | Beast of Reincarnation | ✅ | |
+| BioShock 2: Legacy Edition (Remastered) | not tried in the game yet | |
 | BioShock Infinite | ✅ | |
 | Call of Duty: Black Ops II (campaign) | ✅ | |
 | Call of Duty: Ghosts (campaign) | ⚠️ loads, but mission select doesn't come along | |

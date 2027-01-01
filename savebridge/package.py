@@ -372,8 +372,8 @@ def belongs(game: Game, save: Save) -> bool:
             return {str(p): p.read_bytes() for p in root.rglob('*') if p.is_file()}
 
     def xbox(save: Save) -> dict[str, bytes]:
-        container = game.xbox_container(save.key, [])
-        return {f'{container}/{container}/{blob}': data for blob, data in game.encode_xbox(save).items()}
+        return {f'store/{container}/{blob}': data
+                for container, blobs in game.encode_xbox_all(save, []).items() for blob, data in blobs.items()}
 
     game = game.readonly()
     for store in (steam, xbox):

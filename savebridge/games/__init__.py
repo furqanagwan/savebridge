@@ -2,6 +2,7 @@
 
 from .base import Game, ReadResult, Save, SaveError
 from .beast_of_reincarnation import BeastOfReincarnation
+from .bioshock_2 import BioShock2
 from .bioshock_infinite import BioShockInfinite
 from .black_ops_2 import BlackOps2
 from .control_resonant import ControlResonant
@@ -31,10 +32,12 @@ GAMES: dict[str, Game] = {g.id: g for g in (MgsDelta(), DestroyAllHumans(), Cont
                                              BeastOfReincarnation(), Cuphead(), Onimusha(),
                                              HaloCampaignEvolved(), Witcher3(), KingdomHearts3(),
                                              KingdomHearts1525(), DarksidersGenesis(),
-                                             BioShockInfinite())}
+                                             BioShockInfinite(), BioShock2())}
 
 ALIASES = {
     'infinite': 'bioshock-infinite',
+    'bioshock2': 'bioshock-2',
+    'bs2': 'bioshock-2',
     'dsg': 'darksiders-genesis',
     'genesis': 'darksiders-genesis',
     'kh1.5': 'kh1525',

@@ -44,9 +44,13 @@ def _wstr(s: str) -> bytes:
     return struct.pack('<I', len(s)) + s.encode('utf-16le')
 
 
-def filetime_now() -> int:
-    ms = int(time.time() * 1000)  # entries are millisecond granular
+def filetime(timestamp: float) -> int:
+    ms = int(timestamp * 1000)  # entries are millisecond granular
     return (ms + 11644473600000) * 10000
+
+
+def filetime_now() -> int:
+    return filetime(time.time())
 
 
 def guid_dir(g: uuid.UUID) -> str:
@@ -174,6 +178,13 @@ class WgsStore:
 
     def _manifest_path(self, e: Entry) -> Path:
         return self.root / guid_dir(e.folder) / f'container.{e.number}'
+
+    def written(self, e: Entry) -> float:
+        """When the container was last written on this PC."""
+        try:
+            return self._manifest_path(e).stat().st_mtime
+        except FileNotFoundError:
+            return 0
 
     def read_blobs(self, e: Entry) -> dict[str, bytes]:
         folder = self.root / guid_dir(e.folder)

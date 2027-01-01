@@ -7,6 +7,8 @@ A game plugin answers these questions:
 2. If the Xbox build uses Xbox cloud saves (WGS), how do containers map to
    logical saves?                                      xbox_key() / xbox_container() /
                                                        decode_xbox() / encode_xbox()
+   If one save spans several containers                xbox_key() / decode_xbox_all() /
+                                                       encode_xbox_all() / join_xbox()
 3. Given an arbitrary file (someone else's save), what is it?   identify()
 4. Optionally: how to combine an incoming save with the one already there
    (prepare), move a save to another slot (remap), and rewrite an account ID
@@ -150,6 +152,18 @@ class Game(ABC):
             return []
         return [self.decode_xbox(container, blobs)]
 
+    def encode_xbox_all(self, save: Save, existing: list[str]) -> dict[str, dict[str, bytes]]:
+        """All containers of a save. Default: the one that xbox_container names."""
+        return {self.xbox_container(save.key, existing): self.encode_xbox(save)}
+
+    def join_xbox(self, found: list[tuple[Save, int]]) -> ReadResult:
+        """The saves of a store from everything decode_xbox_all returned, with the time each
+        container changed. Default: the newest copy of each key."""
+        r = ReadResult()
+        for s, changed in found:
+            r.offer(s, (s.created or dt.datetime.min, changed))
+        return r
+
     # ---- importing and combining ------------------------------------------
 
     @abstractmethod
@@ -181,7 +195,8 @@ class Game(ABC):
         raise SaveError(f'{self.name} does not support --files')
 
     def for_sharing(self, save: Save) -> Save:
-        """``save`` in the form that takes the least to read. Default: as it is."""
+        """``save`` in the form that takes the least to read, without anything about the player or
+        their PC. The library takes no other form, so this must not change it again. Default: as it is."""
         return save
 
     def remap(self, save: Save, new_key: str) -> Save:

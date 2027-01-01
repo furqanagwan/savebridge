@@ -120,10 +120,11 @@ from savebridge.games import get_game
 game = get_game('dawnwalker')
 shared = Path('saves/dawnwalker/steam/before-the-last-night-yourname')
 manifest, found = package.saves_of(game, shared)              # checks everything first
-for save in found.saves.values():
+for save in game.prepare(list(found.saves.values()), {}):     # {}: there are no saves to merge with
     game.write_files('steam', Path('for-steam'), save)        # the files as on Steam
-    container = game.xbox_container(save.key, [])             # and as in the Xbox app:
-    blobs = game.encode_xbox(save)                            # one container with named blobs
+    containers = game.encode_xbox_all(save, [])               # and as in the Xbox app:
+    for container, blobs in containers.items():               # containers with named blobs
+        print(container, {blob: len(data) for blob, data in blobs.items()})
 ```
 
 A few games lock their saves to an account. They need

@@ -12,7 +12,7 @@ from pathlib import Path
 from . import core
 from .games import Game, SaveError
 from .platforms import LocalAccount, long_path, steam_install, xbox_accounts
-from .wgs import WgsError, WgsStore
+from .wgs import WgsError
 
 APPMODEL = r'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages'
 
@@ -172,14 +172,15 @@ def locate(game: Game, packages: dict[str, str] | None = None) -> dict:
             for a in xbox_accounts(game.xbox_package_prefix):
                 entry = {'account': str(a.xuid), 'path': str(a.folder), 'exists': True,
                          'containers': 0, 'modified': None, 'extra': []}
+                t = core.Target(game, 'xbox', a)
                 try:
-                    live = WgsStore(long_path(a.folder)).live_entries()
-                    mine = [e for e in live if game.xbox_key(e.name) is not None]
-                    entry['containers'] = len(mine)
-                    entry['modified'] = _filetime_iso(max((e.mtime for e in mine), default=0))
+                    mine = {name: changed for name, (changed, _) in t.containers().items()
+                            if game.xbox_key(name) is not None}
+                    # Some games use several containers for one save.
+                    entry['containers'] = len({game.xbox_key(name) for name in mine})
+                    entry['modified'] = _filetime_iso(max(mine.values(), default=0))
                 except (WgsError, OSError):
                     pass
-                t = core.Target(game, 'xbox', a)
                 if t.xgs_path:
                     entry['extra'].append({'kind': 'Plain-file copy the game reads (xgs)', 'path': str(t.xgs_path).removeprefix('\\\\?\\')})
                 for d in game.xbox_mirror_dirs(a):
