@@ -123,7 +123,12 @@ class EndToEndTest(unittest.TestCase):
         # The newest save is not in wgs yet, which happens when Windows didn't get to it.
         self.synced = xbox_files('5_6_2020_7_8_9', b'mine') | {'Bio2UserSettings.xb1': {'data': b'settings'}}
         self.newest = xbox_files('AutoSave', b'newest', 'Minerva_A - 6/7/2020 8:09:10')
-        WgsStore(self.wgs).write(self.synced, dict.fromkeys(self.synced, 1))
+        store = WgsStore(self.wgs)
+        store.write(self.synced, display_names=False)
+        index = store.index()
+        for e in index.entries:   # as Windows downloads them from the cloud
+            e.etag, e.state, e.reserved = '"1"', 1, 1
+        store.index_path.write_bytes(index.build())
         self.play(self.synced | self.newest)
         for p in (mock.patch.object(platforms, 'LOCALAPPDATA', self.local),
                   mock.patch.object(platforms, 'BACKUP_ROOT', self.local / 'backups'),
@@ -168,7 +173,9 @@ class EndToEndTest(unittest.TestCase):
             wgs, xgs = self.stores()
             self.assertEqual(wgs, self.synced | self.newest | added)
             self.assertEqual(wgs, xgs)
-        self.assertEqual({e.reserved for e in WgsStore(self.wgs).live_entries()}, {1})
+        # The new ones are as Windows writes them, and the others stay as they were.
+        self.assertEqual({e.name: (e.state, e.reserved, e.name2) for e in WgsStore(self.wgs).live_entries()},
+                         dict.fromkeys(self.synced, (1, 1, '')) | dict.fromkeys(self.newest | added, (5, 0, '')))
 
     def test_an_autosave_does_not_replace_another(self):
         self.steam.mkdir(parents=True)

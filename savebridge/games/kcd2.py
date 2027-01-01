@@ -134,9 +134,6 @@ class Kcd2(Game):
     def xbox_container(self, key: str, existing: list[str]) -> str:
         return f'saves/{key}'
 
-    def xbox_reserved(self, key: str) -> int:
-        return 1  # what the game writes for its save containers
-
     def decode_xbox(self, container: str, blobs: dict[str, bytes]) -> Save:
         saves = {n: d for n, d in blobs.items() if n.endswith('.whs')}
         if not saves:

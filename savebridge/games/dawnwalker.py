@@ -130,9 +130,6 @@ class Dawnwalker(Game):
     def xbox_container(self, key: str, existing: list[str]) -> str:
         return key
 
-    def xbox_reserved(self, key: str) -> int:
-        return 1  # what the game writes for its save containers
-
     def decode_xbox(self, container: str, blobs: dict[str, bytes]) -> Save:
         self._check(container, blobs)
         return self._save(container, dict(blobs), container)

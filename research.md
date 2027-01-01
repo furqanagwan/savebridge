@@ -76,13 +76,13 @@ FILETIME of the last change, flags) and one entry per container:
 
 | Field | Meaning |
 |---|---|
-| name | UTF-16, also repeated as a display name |
+| name | UTF-16, followed by a display name: the same again, or empty in games with an `xgs` copy |
 | ETag | the cloud's version tag; empty for a container never uploaded |
 | container number `N` | which `container.N` manifest is current (bumped on every write) |
 | state | 1 synced, 2 modified locally, 3 deleted, 5 created locally |
 | folder GUID | the directory holding the manifest and blobs |
 | FILETIME | last write |
-| reserved | per-game value, usually 0 (FF7 Remake uses 1) |
+| reserved | 0 for what was written on this PC. Seen as 1 for containers that Windows had downloaded from the cloud; it became 0 when Windows changed one |
 | size | total bytes of the container's blobs |
 
 The header flags include a **FullyUploaded** bit (bit 1).
@@ -119,10 +119,11 @@ locally, but the app gets stuck on "Synchronizing" forever.
   Onimusha), the upload waits until the process is ended in Task Manager.
 - If the Xbox app reports a conflict, keep the copy on this PC.
 - **The newest save can be missing in `wgs`.** In games with an `xgs` copy, the
-  game writes only there, and Windows takes the changes into `wgs` when the game
-  ends. After one session of BioShock 2 it hadn't done so 40 minutes later.
-  Savebridge therefore reads both, and when it writes, it also takes what is
-  newer in `xgs` into `wgs`.
+  game writes only there, and Windows takes the changes into `wgs` after the game
+  has ended. For one session of BioShock 2, that took 55 minutes. Savebridge
+  therefore reads both, and when it writes, it also takes what is newer in `xgs`
+  into `wgs`. Its entries are the same as those Windows made for that session,
+  field by field.
 
 Restoring a backup follows the same rules: Savebridge writes the backed-up
 saves back as new versions instead of unzipping old files over new ones, which
@@ -661,8 +662,6 @@ zlib blocks of 32 KB (level 6). Saves from Steam in 2021 and from Xbox in 2026 h
 - **The name of the PC is in every save**, in `LevelInfo.ComputerName`, with only
   its letters and digits. A search doesn't find it, because it is packed.
   Savebridge unpacks saves that are shared and replaces it.
-- The index entries of this game have 1 in the reserved field. In BioShock
-  Infinite, which uses `xgs` too, it is 0.
 - The Legacy Edition has new things to collect (`NarrativeCollectible...`) that
   older saves don't know. They may be missing in levels that such a save has
   already visited.

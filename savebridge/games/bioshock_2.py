@@ -334,9 +334,6 @@ class BioShock2(Game):
         return {f'{XBOX_FOLDER}/{save.key}{ending}': {'data': save.parts[part]}
                 for ending, part in XBOX_ENDINGS.items()}
 
-    def xbox_reserved(self, key: str) -> int:
-        return 1
-
     # ---- importing ------------------------------------------------------------
 
     def identify(self, data: bytes, name: str, strict: bool = True) -> Save | None:

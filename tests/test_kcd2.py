@@ -113,7 +113,7 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         after = self.xbox()
         self.assertEqual(after['saves/playline1'][1], {'exit.whs': whs(6, 'ExitSave', 58.2)})
-        self.assertEqual((after['saves/playline1'][0].state, after['saves/playline1'][0].reserved), (5, 1))
+        self.assertEqual((after['saves/playline1'][0].state, after['saves/playline1'][0].reserved), (5, 0))
         self.assertEqual(after['saves/playline0'][1], {'exit.whs': whs(20, 'ExitSave')})
         self.assertEqual(after['Profiles/me'][1], {'profile.xml': b'<Profile/>'})
 

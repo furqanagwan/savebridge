@@ -91,7 +91,7 @@ class EndToEndTest(unittest.TestCase):
         for name, blobs in before.items():
             self.assertEqual(store.read_blobs(entries[name]), blobs)
         new = entries['ManualSave31']
-        self.assertEqual((new.state, new.reserved), (5, 1))
+        self.assertEqual((new.state, new.reserved), (5, 0))
         blobs = store.read_blobs(new)
         self.assertEqual(blobs['Data'], save_files('ManualSave18')['.sav'])
         self.assertEqual(json.loads(blobs['Meta'])['Meta']['SaveName'], 'ManualSave31')

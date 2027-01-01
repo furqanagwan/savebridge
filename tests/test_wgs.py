@@ -22,11 +22,11 @@ class WgsStoreTest(unittest.TestCase):
         self.assertEqual(Index.parse(raw).build(), raw)
 
     def test_new_container_is_created_without_etag(self):
-        self.store.write({'Slot': {'Data': b'hello'}}, {'Slot': 1})
+        self.store.write({'Slot': {'Data': b'hello'}})
         idx = self.store.index()
         (e,) = idx.entries
-        self.assertEqual((e.name, e.state, e.etag, e.size, e.reserved),
-                         ('Slot', STATE_CREATED, '', 5, 1))
+        self.assertEqual((e.name, e.name2, e.state, e.etag, e.size, e.reserved),
+                         ('Slot', 'Slot', STATE_CREATED, '', 5, 0))
         self.assertFalse(idx.flags & FLAG_FULLY_UPLOADED)
         self.assertEqual(self.store.read_blobs(e), {'Data': b'hello'})
 
@@ -44,7 +44,7 @@ class WgsStoreTest(unittest.TestCase):
         """Make the store look like the Xbox app just synced it."""
         idx = self.store.index()
         e = idx.entries[0]
-        e.etag, e.state = '"0x8D00000000000A1"', 1
+        e.etag, e.state, e.reserved = '"0x8D00000000000A1"', 1, 1
         mpath = self.root / guid_dir(e.folder) / f'container.{e.number}'
         refs = parse_manifest(mpath.read_bytes())
         mpath.write_bytes(build_manifest({n: BlobRef(r.disk, r.disk) for n, r in refs.items()}))
@@ -59,7 +59,7 @@ class WgsStoreTest(unittest.TestCase):
         self.store.write({'Slot': {'Data': b'two!'}})
         idx = self.store.index()
         (e,) = idx.entries
-        self.assertEqual((e.state, e.etag, e.size), (STATE_MODIFIED, '"0x8D00000000000A1"', 4))
+        self.assertEqual((e.state, e.etag, e.size, e.reserved), (STATE_MODIFIED, '"0x8D00000000000A1"', 4, 0))
         self.assertGreater(idx.mtime, before)
         self.assertEqual(self.store.read_blobs(e), {'Data': b'two!'})
         ref = self.manifest(e)['Data']

@@ -104,9 +104,6 @@ class CrimsonDesert(Game):
     def xbox_container(self, key: str, existing: list[str]) -> str:
         return key
 
-    def xbox_reserved(self, key: str) -> int:
-        return 1  # what the game writes for its slot containers
-
     def decode_xbox(self, container: str, blobs: dict[str, bytes]) -> Save:
         parts = {b: blobs[b] for b in FILES if b in blobs}
         self._check(container, parts)

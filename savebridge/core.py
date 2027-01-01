@@ -94,7 +94,7 @@ class Target:
 
     def _unsynced(self, store: WgsStore) -> dict[str, dict[str, bytes]]:
         """Containers that the game saved only in the xgs copy. Windows takes them over into wgs
-        when the game ends, but sometimes it doesn't."""
+        after the game has ended, but that can take an hour."""
         live = {e.name: e for e in store.live_entries()}
         out = {}
         for name, files in self._xgs_files(live).items():
@@ -142,7 +142,6 @@ class Target:
         # What the game saved last must not get lost next to our newer changes.
         unsynced = self._unsynced(store)
         changes: dict[str, dict[str, bytes]] = {}
-        reserved = dict.fromkeys(unsynced, next((e.reserved for e in store.live_entries()), 0))
         for s in saves:
             for name, blobs in self.game.encode_xbox_all(s, [*there, *changes]).items():
                 if name not in changes:
@@ -152,8 +151,7 @@ class Target:
                 changes[name].update(blobs)
                 for stale in self.game.xbox_stale_blobs(s):
                     changes[name].pop(stale, None)
-                reserved[name] = self.game.xbox_reserved(s.key)
-        store.write(unsynced | changes, reserved)
+        store.write(unsynced | changes, display_names=not self.xgs_path)
         for name, blobs in changes.items():
             mirror = self.game.xbox_mirror(self.account, name)
             if mirror is None:

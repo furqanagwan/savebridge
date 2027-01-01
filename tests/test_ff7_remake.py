@@ -161,7 +161,7 @@ class RebirthTest(unittest.TestCase):
         for name in ('ff7rebirth002', 'ff7rebirth004'):
             self.assertEqual((self.xgs / name / 'Data').read_bytes(), blobs[name])
         new = next(e for e in store.live_entries() if e.name == 'ff7rebirth004')
-        self.assertEqual(new.reserved, 0)
+        self.assertEqual((new.state, new.reserved, new.name2), (5, 0, ''))   # as Windows does with an xgs copy
 
 
 if __name__ == '__main__':

@@ -149,10 +149,6 @@ class Game(ABC):
     def encode_xbox(self, save: Save) -> dict[str, bytes]:
         raise NotImplementedError
 
-    def xbox_reserved(self, key: str) -> int:
-        """Value of the index entry's reserved field for new containers."""
-        return 0
-
     # Several logical saves share one container: writing one keeps the others' blobs.
     xbox_keep_other_blobs: bool = False
 

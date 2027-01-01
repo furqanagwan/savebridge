@@ -76,7 +76,6 @@ class Ff7Remake(Game):
     process_prefixes = ('ff7remake',)
     prefix = 'ff7remake'                       # file/container name prefix
     documents_folder = 'FINAL FANTASY VII REMAKE'
-    reserved = 1                               # index reserved field the game writes
     slot_size, common_size = 9_434_752, 1_056
     format_version = 7
     playstation = ('CUSA07211', 'CUSA07187', 'CUSA07052', 'CUSA16170',
@@ -144,9 +143,6 @@ class Ff7Remake(Game):
     def xbox_container(self, key: str, existing: list[str]) -> str:
         return key
 
-    def xbox_reserved(self, key: str) -> int:
-        return self.reserved
-
     def decode_xbox(self, container: str, blobs: dict[str, bytes]) -> Save:
         if BLOB not in blobs:
             raise SaveError(f'{container} has no Data blob')
@@ -209,7 +205,6 @@ class Ff7Rebirth(Ff7Remake):
     process_prefixes = ('ff7rebirth',)
     prefix = 'ff7rebirth'
     documents_folder = 'FINAL FANTASY VII REBIRTH'
-    reserved = 0
     slot_size = 23_381_104
     format_version = 14
     playstation = ('PPSA08666', 'PPSA08668', 'PPSA08664', 'PPSA08670')

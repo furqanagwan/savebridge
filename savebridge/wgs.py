@@ -60,13 +60,13 @@ def guid_dir(g: uuid.UUID) -> str:
 @dataclass
 class Entry:
     name: str
-    name2: str
+    name2: str      # for display; empty in games with an xgs copy
     etag: str
     number: int
     state: int
     folder: uuid.UUID
     mtime: int
-    reserved: int
+    reserved: int   # 1: as Windows downloaded it from the cloud, 0: written on this PC
     size: int
 
 
@@ -191,13 +191,8 @@ class WgsStore:
         blobs = parse_manifest(self._manifest_path(e).read_bytes())
         return {name: (folder / guid_dir(ref.disk)).read_bytes() for name, ref in blobs.items()}
 
-    def write(self, changes: dict[str, dict[str, bytes]],
-              reserved: dict[str, int] | None = None) -> None:
-        """Create or replace containers.
-
-        ``changes`` maps container name -> {blob name: bytes}. ``reserved`` gives
-        the index entry's reserved field for containers that don't exist yet.
-        """
+    def write(self, changes: dict[str, dict[str, bytes]], display_names: bool = True) -> None:
+        """Create or replace containers. ``changes`` maps container name -> {blob name: bytes}."""
         idx = self.index()
         live = {e.name: e for e in idx.entries if e.state != STATE_DELETED}
         superseded: list[Path] = []
@@ -205,8 +200,7 @@ class WgsStore:
             e = live.get(name)
             previous: dict[str, BlobRef] = {}
             if e is None:
-                e = Entry(name, name, '', 0, STATE_CREATED, uuid.uuid4(), 0,
-                          (reserved or {}).get(name, 0), 0)
+                e = Entry(name, name if display_names else '', '', 0, STATE_CREATED, uuid.uuid4(), 0, 0, 0)
                 idx.entries.append(e)
                 live[name] = e
                 (self.root / guid_dir(e.folder)).mkdir()
@@ -230,6 +224,7 @@ class WgsStore:
             (folder / f'container.{e.number}').write_bytes(build_manifest(refs))
             e.size = sum(len(d) for d in blobs.values())
             e.mtime = filetime_now()
+            e.reserved = 0
             e.state = STATE_MODIFIED if e.etag else STATE_CREATED
         idx.mtime = max(filetime_now(), idx.mtime + 1)
         idx.flags &= ~FLAG_FULLY_UPLOADED

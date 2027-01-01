@@ -209,9 +209,6 @@ class MgsDelta(Game):
             return SPECIAL[key][1]
         return f'SaveGames{n:02d}{secrets.token_hex(12)}'
 
-    def xbox_reserved(self, key: str) -> int:
-        return 1 if key.startswith('slot') else 0  # matches what the game writes
-
     def decode_xbox(self, container: str, blobs: dict[str, bytes]) -> Save:
         if BLOB not in blobs:
             raise SaveError('container has no Data blob')
