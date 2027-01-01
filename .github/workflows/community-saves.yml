@@ -1,12 +1,12 @@
 name: Community saves
 
-# Looks at every save that somebody wants to share. A pull request is only data here: these
-# checks and their code come from main, so nobody can change how their own save is checked.
-# A save with malware is rejected, which closes the pull request.
+# Looks at every save that somebody wants to share, and regularly at the whole library.
+# For a pull request this can't change anything. community-saves-answer.yml tells its author
+# the result, and closes it if there is malware.
 
 on:
   # Every pull request, because GitHub's filter for paths only looks at the first 300 files.
-  pull_request_target:
+  pull_request:
   push:
     branches: [main]
     paths: ['saves/**']
@@ -19,7 +19,7 @@ permissions: {}
 
 concurrency:
   group: community-saves-${{ github.event.number || 'library' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -43,17 +43,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - name: Get the saves of the pull request
-        if: github.event_name == 'pull_request_target'
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          path: pr
-          sparse-checkout: saves
-          persist-credentials: false
-          # Nothing in there is ever run.
-          allow-unsafe-pr-checkout: true
 
       - name: Get the latest signatures
         run: |
@@ -83,11 +72,12 @@ jobs:
             [ "$FILES" -le 3000 ] || { echo '::error::GitHub lists only 3000 files'; exit 1; }
             gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/files" \
               --jq '.[] | .filename, (.previous_filename // empty)' > changed.txt
-            options+=(--library pr/saves --changed changed.txt)
+            options+=(--changed changed.txt)
           fi
           result=0
           python -m savebridge community check "${options[@]}" > report.json || result=$?
-          cat report.md
+          tee -a "$GITHUB_STEP_SUMMARY" < report.md
+          echo "$result" > result.txt
           echo "result=$result" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
@@ -96,46 +86,15 @@ jobs:
           path: |
             report.md
             report.json
+            result.txt
 
       - name: The result
         run: exit ${{ steps.check.outputs.result }}
 
-  answer:
-    name: Answer the pull request
-    # The only job that may change something there. All it gets is the report.
-    needs: check
-    if: always() && github.event_name == 'pull_request_target' && needs.check.outputs.result != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      NUMBER: ${{ github.event.number }}
-      RESULT: ${{ needs.check.outputs.result }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: report
-      - run: |
-          [ -s report.md ] || exit 0    # it isn't about a save
-          case "$RESULT" in
-            0) echo 'The checks passed. A person looks at it next.' ;;
-            3) echo 'This can be malware, so the save is rejected and this pull request is closed.' \
-                    'If that is a mistake, please say so here.' ;;
-            *) echo 'Please change this. The checks run again as soon as you upload the new files.' ;;
-          esac >> report.md
-          gh pr comment "$NUMBER" --edit-last --create-if-none --body-file report.md
-          if [ "$RESULT" = 3 ]; then
-            gh api --silent "repos/$GH_REPO/issues/$NUMBER/labels" -f 'labels[]=status: rejected'
-            gh pr close "$NUMBER"
-          fi
-
   library:
     name: Update the library
     needs: check
-    if: always() && github.event_name != 'pull_request_target' && needs.check.outputs.result != ''
+    if: always() && github.event_name != 'pull_request' && needs.check.outputs.result != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

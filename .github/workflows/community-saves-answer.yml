@@ -1,0 +1,72 @@
+name: Community saves, answer
+
+# Tells people whether the save they want to share passed, and rejects it if it can be malware.
+# This may write to pull requests. So it always comes from main, whatever a pull request
+# changes, and it never gets the files that somebody uploaded, only the report about them.
+
+on:
+  workflow_run:
+    workflows: [Community saves]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  answer:
+    name: Answer
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CHECKED: ${{ github.event.workflow_run.head_sha }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Find the pull request
+        id: find
+        # There is none if the files changed since. Then the next check has the answer.
+        run: |
+          gh pr list --limit 1000 --json number,headRefOid,changedFiles --jq '
+            [.[] | select(.headRefOid == env.CHECKED and .changedFiles <= 3000)][:1][] | "number=\(.number)"
+          ' | tee -a "$GITHUB_OUTPUT"
+
+      - name: Answer
+        if: steps.find.outputs.number
+        env:
+          NUMBER: ${{ steps.find.outputs.number }}
+        run: |
+          gh api --paginate "repos/$GH_REPO/pulls/$NUMBER/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > changed.txt
+          grep -q '^saves/' changed.txt || exit 0     # it isn't about a save
+
+          if grep -qv '^saves/' changed.txt; then
+            # The check itself could be changed, so its report says nothing.
+            echo "A save can't come together with other changes. Please take those out." > answer.md
+            result=1
+          else
+            gh run download "$RUN" --name report --dir report
+            [ -s report/report.md ] || exit 0
+            { head -c 60000 report/report.md; echo; } > answer.md
+            result=$(head -c 1 report/result.txt)
+          fi
+
+          case "$result" in
+            0) echo 'The checks passed. A person looks at it next.' ;;
+            3) echo 'This can be malware, so the save is rejected and this pull request is closed.' \
+                    'If that is a mistake, please say so here.' ;;
+            *) echo 'The checks run again as soon as you upload the new files.' ;;
+          esac >> answer.md
+          gh pr comment "$NUMBER" --edit-last --create-if-none --body-file answer.md
+          if [ "$result" = 3 ]; then
+            gh api --silent "repos/$GH_REPO/issues/$NUMBER/labels" -f 'labels[]=status: rejected'
+            gh pr close "$NUMBER"
+          fi

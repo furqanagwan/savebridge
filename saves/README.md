@@ -38,8 +38,9 @@ folder of the game (here `witcher3`) onto the page. After that, choose
 **Contribute**, **Open pull request**. For more than 100 files, or one over
 25 MB, use Git instead.
 
-**3. Wait for the check.** A comment tells you within minutes whether the save
-passed. Then a person looks at it and adds it.
+**3. Wait for the check.** If it's your first save here, a person has to start the
+check. A comment then tells you within minutes whether the save passed, and a
+person adds it.
 
 Write a useful description: what is finished, what is left to do, and which
 achievements the save can still give. Story achievements only unlock for what is

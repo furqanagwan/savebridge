@@ -4,8 +4,8 @@ Each save is a folder that ``savebridge.package`` describes. ``index`` writes th
 to them: index.json lists the saves, for the app and for ``savebridge community list``;
 games.json tells tools how each game keeps its saves; save.schema.json describes save.json.
 
-Saves arrive as pull requests. A workflow looks at each with ``check``, using the code from
-the main branch, so a pull request can't change how it is checked. One with malware is closed.
+Saves arrive as pull requests. A workflow looks at each with ``check``, and another one answers:
+it closes those with malware, and accepts no report if anything but saves was changed.
 """
 
 from __future__ import annotations
