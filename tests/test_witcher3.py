@@ -8,7 +8,7 @@ from savebridge import cli, core, lz4, platforms
 from savebridge.games import SaveError, get_game
 from savebridge.games import witcher3 as w3
 from savebridge.wgs import WgsStore
-from tests.helpers import empty_wgs
+from tests.helpers import empty_wgs, on_console
 
 GAME = get_game('witcher3')
 MINE = 'ManualSave_53db9_7ea48c00_3cca28d'
@@ -80,6 +80,35 @@ class FormatTest(unittest.TestCase):
     def test_damaged_save_is_refused(self):
         with self.assertRaises(SaveError):
             w3.chunks(sav_file(raw_save([1]))[:-5])
+
+
+class PlayStationTest(unittest.TestCase):
+    def test_all_saves_are_in_one_console_save(self):
+        raw, other = raw_save([1, 1]), raw_save([1])
+        console = on_console('PPSA04018', 'WITCHER3', {
+            'user.settings': b'[Rendering]',
+            'Manual.11c607.7ea47400.3375e79.sav': sav_file(raw, xbox=True),
+            'Manual.11c607.7ea47400.3375e79.req': b'content0;content1;',
+            'CheckPt.53db9.7ea48c00.3cca28d.sav': sav_file(other, xbox=True),
+            'CheckPt.53db9.7ea48c00.3cca28d.req': b'content0;'})
+        saves = {s.key: s for s in GAME.decode_console(console)}
+        self.assertEqual(sorted(saves), ['CheckPoint_53db9_7ea48c00_3cca28d', THEIRS])
+        self.assertEqual(saves[THEIRS].parts, {'sav': sav_file(raw)})
+        self.assertEqual(GAME.encode_console(saves[THEIRS], console), {
+            'Manual.11c607.7ea47400.3375e79.sav': sav_file(raw, xbox=True),
+            'Manual.11c607.7ea47400.3375e79.req': b'content0;content1;'})
+
+    def test_every_save_goes_back_as_a_manual_one(self):
+        quick = GAME._save('QuickSave_1_2_3', sav_file(raw_save([1])), PNG, 'here')
+        fits = GAME.for_console(quick, None)
+        self.assertEqual((fits.key, list(fits.parts)), ('ManualSave_1_2_3', ['sav']))      # no picture there
+        self.assertEqual(list(GAME.encode_console(fits, None)), ['Manual.1.2.3.sav', 'Manual.1.2.3.req'])
+
+    def test_version_needs_only_the_start(self):
+        save = GAME._save(THEIRS, sav_file(raw_save([1], save_version=70, game_version=31)), None, '')
+        self.assertEqual(GAME.made_with(save), (70, 31))
+        block = bytes([0xF0, 1]) + bytes(range(16)) + b'damaged'
+        self.assertEqual(lz4.decompress_block(block, 1000, only=12), bytes(range(12)))
 
 
 class EndToEndTest(unittest.TestCase):

@@ -1,4 +1,4 @@
-"""Draws Assets/savebridge.ico: a green rounded square with a white two-way arrow (no image libraries)."""
+"""Draws assets/savebridge.ico: a green rounded square with a white two-way arrow (no image libraries)."""
 import struct
 import zlib
 from pathlib import Path
@@ -54,6 +54,7 @@ for n, img in zip(sizes, images):
     out += struct.pack('<BBBBHHII', n % 256, n % 256, 0, 0, 1, 32, len(img), offset)
     offset += len(img)
 out += b''.join(images)
-Path(__file__).with_name('SaveBridge').joinpath('Assets', 'savebridge.ico').write_bytes(out)
-Path(__file__).with_name('SaveBridge').joinpath('Assets', 'savebridge.png').write_bytes(images[-1])
+assets = Path(__file__).with_name('assets')
+(assets / 'savebridge.ico').write_bytes(out)
+(assets / 'savebridge.png').write_bytes(images[-1])
 print('icon written')

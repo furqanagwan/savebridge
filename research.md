@@ -1,6 +1,6 @@
 # How Xbox PC saves work: research notes
 
-What converting 17 games between Steam and the Xbox PC app has shown about
+What converting 23 games between Steam and the Xbox PC app has shown about
 how Xbox PC (Game Pass / Microsoft Store) games store saves, how that differs
 from Steam, and what it takes to move a save across. The first half covers
 general findings; the second half is a per-game reference.
@@ -205,8 +205,8 @@ on whether the counter lives in the save, a separate file or on the server.
 ## 9. Reading Xbox profile, games and achievements
 
 The app reads the signed-in user's own Xbox data, read-only, with the normal
-Microsoft sign-in (the "OAuth login" route of Xbox Achievement Unlocker, via
-the XboxAuthNet library):
+Microsoft sign-in (the "OAuth login" route of Xbox Achievement Unlocker,
+as XboxAuthNet does it):
 
 1. Microsoft account OAuth in a browser window (client ID of the Xbox app,
    `000000004424da1f`, scope `service::user.auth.xboxlive.com::MBI_SSL`).
@@ -313,8 +313,31 @@ DSSS encryption.
   `ACCOUNT_ID` (PS4/PS5) and `PARAMS` (PS3) identify the owner, so they are
   never copied into a community package.
 - Console and PC versions of the same game often differ in their save
-  layout, so every console source is mapped per game and only after testing
-  with real saves (`Game.from_console`).
+  layout, so each one is mapped per game (`decode_console`, `encode_console`).
+
+**Tools and their exports** (`savebridge/consoles.py` reads all of these):
+
+| Tool | Export | Way back |
+|---|---|---|
+| [Garlic SaveMgr](https://github.com/earthonion/garlic-savemgr) (jailbroken PS5) | `sdimg_<save>_dec.zip`, `<TITLE>_<user>_saves_dec.zip`, or USB `PS5/SAVEDATA/GARLIC/<user>/<TITLE>/sdimg_<save>/` | mount the save in Browse and drag the files in |
+| [Flan Saves](https://github.com/0xFlan/flan-saves) (jailbroken PS5) | USB `PS5/FLAN-SAVES/<TITLE>_<save>_<date>/decrypted` | Import on its web page, folder or ZIP |
+| Apollo (jailbroken PS4) | `PS4/APOLLO/<user>_<title>_<save>/`, `PS4/EXPORT/*.zip` | copy back to `PS4/APOLLO/` and re-sign |
+
+Exporting to PlayStation fills saves the console already made, in a copy of the
+export. A console save has limited room, `SAVEDATA_BLOCKS` in `param.sfo`.
+
+**Layouts.** All come from other people's documentation of real console saves.
+None has been confirmed in game by savebridge yet.
+
+| Game | On PlayStation | Source |
+|---|---|---|
+| FF VII Remake, Rebirth | the raw Steam save, file name without `.sav` | [PS5SaveGame-Toolkit](https://github.com/JKamsker/PS5SaveGame-Toolkit), [ff7remake-ledger](https://github.com/vietchinh/ff7remake-ledger) |
+| Kingdom Come: Deliverance II | the PC `.whs` without the MD5 at its end | [SaveSmith](https://github.com/Patronini/SaveSmith) |
+| The Witcher 3 | all saves in one console save: `Manual.a.b.c.sav` as on Xbox, plus `.req` with the install chunks | PS5SaveGame-Toolkit, [w3save](https://github.com/cahian/w3save) |
+| KINGDOM HEARTS III | the bare `S@vE` data, as on Xbox | [kh3-save-editor](https://github.com/thirteenth-order/kh3-save-editor) |
+| KINGDOM HEARTS 1.5+2.5 | the plain archive with 0x58-byte entries | [KingdomSaveEditor](https://github.com/Xeeynamo/KingdomSaveEditor) |
+| Crimson Desert | `lobby.save` and `save.save`, same bytes | [pywel-codex](https://github.com/Nicknrss/pywel-codex) |
+| CONTROL Resonant | one console save per Xbox container, same files | SaveHub |
 
 ## 12. Per-game reference
 
@@ -680,6 +703,12 @@ progress is CU4. Engine 5.5.4/package versions agree; custom-version counts
 differ. Headers and versions are preserved, with no guessed build migration.
 The user confirmed the imported CU2 saves loaded in the current Xbox PC
 build on 2026-10-02. Xbox → Steam loading has not been confirmed in game.
+
+**To use it**, build the decoder once with `native\build_ooz.ps1` from this
+repository (Visual Studio's C++ tools and Git required), then set the environment
+variable `SAVEBRIDGE_OOZ` to the `ooz.exe` it makes. It is GPL, so it isn't part
+of savebridge's releases. The Xbox version must have saved once, and checkpoints
+have to be imported together with `Progress.sav`.
 
 Decompression uses the separately built GPL ooz CLI, pinned by
 `native/build_ooz.ps1`; encoding uses valid raw Oodle blocks (`CC 06`) with

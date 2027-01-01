@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import core
-from .games import GAMES, Game, ReadResult, SaveError
+from . import consoles, core
+from .games import GAMES, Game, ReadResult, Save, SaveError
 from .games.halo_campaign_evolved import (
     HaloCampaignEvolved, decode_checkpoint, ooz_path, player_mapping,
 )
@@ -111,6 +111,41 @@ def _metadata(data: bytes) -> dict:
     return result
 
 
+def _report(adapter: Game, saves: list[Save], warnings: list[str]) -> dict:
+    return {'id': adapter.id, 'name': adapter.name, 'verified': list(adapter.verified), 'note': adapter.note,
+            'helpers': helper_checks(adapter), 'warnings': warnings,
+            'required_companions': adapter.required_companions([s.key for s in saves]),
+            'saves': [{'key': save.key, 'bytes': sum(len(b) for b in save.parts.values()),
+                       'parts': len(save.parts), 'metadata': [_metadata(b) for b in save.parts.values()]}
+                      for save in sorted(saves, key=lambda s: adapter.key_order(s.key))]}
+
+
+def _playstation(found: list[consoles.ConsoleSave], candidates: list[Game]) -> dict:
+    """The same for a decrypted PlayStation export. Of its own names only the title ID is safe to share."""
+    known = {title_id: g for g in GAMES.values() for title_id in g.playstation}
+    exports = []
+    for title_id in sorted({c.title_id for c in found}):
+        mine = [c for c in found if c.title_id == title_id]
+        exports.append({'console': mine[0].platform_name, 'title_id': title_id, 'saves': len(mine),
+                        'files': sum(len(c.files) for c in mine),
+                        'game': known[title_id].name if title_id in known else None})
+    reports = []
+    for adapter in candidates:
+        if not adapter.playstation:
+            continue
+        try:
+            read = consoles.scan(adapter, found)
+        except SaveError:
+            if any(c.title_id in adapter.playstation for c in found):
+                reports.append(_report(adapter, [], ['Several sets of saves found. Import one set at a time.']))
+            continue
+        if read.saves:
+            broken = len(read.warnings) > len(consoles.untested(adapter, f'{found[0].platform}-to-pc'))
+            reports.append(_report(adapter, list(read.saves.values()),
+                                   ['Some saves in this export could not be read.'] if broken else []))
+    return {'playstation': exports, 'inputs_examined': sum(e['files'] for e in exports), 'games': reports}
+
+
 def inspect_saves(paths: list[Path], game: Game | None = None) -> dict:
     """Recognize through game adapters; reports contain no paths or raw values.
 
@@ -118,6 +153,12 @@ def inspect_saves(paths: list[Path], game: Game | None = None) -> dict:
     can embed account IDs, paths or payload fields even after simple redaction.
     """
     candidates = [g.readonly() for g in ([game] if game else GAMES.values())]
+    report = {'schema_version': 1, 'privacy': 'Paths, account IDs and save payloads are omitted.',
+              'input_bytes': 0, 'inputs_examined': 0, 'unrecognized_inputs': 0, 'limited': False,
+              'games': [], 'problems': [], 'playstation': [], 'encrypted': False}
+    found = consoles.find(paths)
+    if found:
+        return report | _playstation(found, candidates)
     matches: dict[str, list] = {}
     groups: dict[str, set[str]] = {}
     problems = []
@@ -164,24 +205,19 @@ def inspect_saves(paths: list[Path], game: Game | None = None) -> dict:
         except SaveError:
             # Do not serialize arbitrary adapter exception text into shareable reports.
             warnings.append('This set needs companion files or target profile data before import.')
-        reports.append({'id': adapter.id, 'name': adapter.name,
-                        'verified': list(adapter.verified), 'note': adapter.note,
-                        'helpers': helper_checks(adapter), 'warnings': warnings,
-                        'required_companions': adapter.required_companions(list(collected.saves)),
-                        'saves': [{'key': save.key,
-                                   'bytes': sum(len(b) for b in save.parts.values()),
-                                   'parts': len(save.parts),
-                                   'metadata': [_metadata(b) for b in save.parts.values()]}
-                                  for save in sorted(collected.saves.values(),
-                                                     key=lambda s: adapter.key_order(s.key))]})
-    return {'schema_version': 1, 'privacy': 'Paths, account IDs and save payloads are omitted.',
-            'input_bytes': total,
-            'inputs_examined': min(count, 1024), 'unrecognized_inputs': unmatched,
-            'limited': limited, 'games': reports, 'problems': problems}
+        reports.append(_report(adapter, list(collected.saves.values()), warnings))
+    return report | {'input_bytes': total, 'inputs_examined': min(count, 1024), 'unrecognized_inputs': unmatched,
+                     'limited': limited, 'games': reports, 'problems': problems,
+                     'encrypted': not reports and consoles.encrypted(paths)}
 
 
 def inspection_text(report: dict) -> str:
     lines = [report['privacy'], f"Examined {report['inputs_examined']} input files."]
+    for export in report['playstation']:
+        lines.append(f"{export['console']} export of {export['game'] or 'a game savebridge does not convert yet'} "
+                     f"({export['title_id']}), console saves: {export['saves']}")
+    if report['encrypted']:
+        lines.append('Encrypted PlayStation saves. Export them decrypted with a save tool on the console.')
     for game in report['games']:
         lines.append(f"\n{game['name']} ({game['id']})")
         lines.append('Verified in game: ' + (', '.join(game['verified']) or 'none; synthetic tests only'))

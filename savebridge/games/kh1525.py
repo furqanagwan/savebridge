@@ -16,11 +16,14 @@ its length field 0. Xbox stores the plain archive behind the MD5 of everything
 after the first 16 bytes; KH Final Mix's archive is also zlib-compressed (u32
 compressed size at 16, the stream at 32) and the blob padded to 16 MiB.
 
+PS4 stores the plain archive with a smaller table: an entry ends after its 0x58 used
+bytes, without the 0x100 of padding. Each file's size tells which game it is from.
+
 A logical save here is one game's whole archive (Save.parts['Archive'], the
 plain table + slots + zero tail), so importing a downloaded set replaces that
 game's saves as a set. The launcher's own save (MareSaveData) and config1525
-are left alone. PC format as read by Xeeynamo/KingdomSaveEditor (GPL-3.0; see
-THIRD_PARTY_NOTICES.md).
+are left alone. PC and PS4 formats as read by Xeeynamo/KingdomSaveEditor (GPL-3.0;
+see THIRD_PARTY_NOTICES.md).
 """
 
 from __future__ import annotations
@@ -38,11 +41,16 @@ from ..platforms import Account, SteamAccount, documents_dir
 from .base import Game, ReadResult, Save, SaveError
 
 ENTRY = 0x158
+PS4_ENTRY = 0x58
 OBFUSCATED = 0xF0
 KEY_AT = 0xE0
 STEAM_ENTRY0_KEY = bytes.fromhex('ddf34bc69f50ca85d0e7d8baea9c09d5')
 STEAM_HEADER = bytes.fromhex('2f70e2e853ced4f77b5a93953103c5c7')
 KH1_BLOB = 16 * 1024 * 1024
+
+
+def _padded(size: int) -> int:
+    return -(-size // 0x400) * 0x400
 
 
 @dataclass(frozen=True)
@@ -59,6 +67,18 @@ class Title:
     @property
     def table(self) -> int:
         return self.entries * ENTRY
+
+    @property
+    def ps4_table(self) -> int:
+        return self.entries * PS4_ENTRY
+
+    @property
+    def slots(self) -> int:
+        return self.entries * self.stride
+
+    @property
+    def ps4_size(self) -> int:
+        return _padded(self.ps4_table + self.slots)
 
 
 TITLES = {t.key: t for t in (
@@ -83,7 +103,7 @@ def entries(t: Title, archive: bytes) -> list[tuple[int, str, int, int]]:
 
 
 def check_archive(t: Title, archive: bytes, name: str) -> bytes:
-    if len(archive) < t.table + t.entries * t.stride:
+    if len(archive) < t.table + t.slots:
         raise SaveError(f'{name}: too short for a {t.label} save archive')
     for i, n, _, length in entries(t, archive):
         if not re.fullmatch(r'[\x20-\x7e]+', n) or not 0 < length <= t.stride:
@@ -182,6 +202,19 @@ def xbox_pack(t: Title, archive: bytes) -> bytes:
     return hashlib.md5(body).digest() + body
 
 
+# ---- PS4 -------------------------------------------------------------------------
+
+def ps4_unpack(t: Title, data: bytes, name: str) -> bytes:
+    table = b''.join(data[i:i + PS4_ENTRY].ljust(ENTRY, b'\0') for i in range(0, t.ps4_table, PS4_ENTRY))
+    archive = table + data[t.ps4_table:t.ps4_table + t.slots]
+    return check_archive(t, archive.ljust(_padded(len(archive) + 16), b'\0'), name)
+
+
+def ps4_pack(t: Title, archive: bytes) -> bytes:
+    table = b''.join(archive[i:i + PS4_ENTRY] for i in range(0, t.table, ENTRY))
+    return (table + archive[t.table:t.table + t.slots]).ljust(t.ps4_size, b'\0')
+
+
 class KingdomHearts1525(Game):
     id = 'kh1525'
     name = 'KINGDOM HEARTS -HD 1.5+2.5 ReMIX-'
@@ -251,6 +284,29 @@ class KingdomHearts1525(Game):
     def encode_xbox(self, save: Save) -> dict[str, bytes]:
         t = TITLES[save.key]
         return {t.container: xbox_pack(t, save.parts['Archive'])}
+
+    # ---- PlayStation ------------------------------------------------------------
+
+    playstation = ('CUSA05933', 'CUSA05786', 'CUSA05409', 'PPSA35901')
+
+    def _console_files(self, console) -> dict[str, str]:
+        """Which game -> the file on the console with its archive."""
+        sizes = {t.ps4_size: t.key for t in TITLES.values()}
+        out: dict[str, str] = {}
+        for name in console.files:
+            key = sizes.get(len(console.read(name)))
+            if key in out:
+                raise SaveError(f'{console.name}: has two files with {TITLES[key].label} saves')
+            if key:
+                out[key] = name
+        return out
+
+    def decode_console(self, console) -> list[Save]:
+        return [Save(key, {'Archive': ps4_unpack(TITLES[key], console.read(name), name)}, console.place)
+                for key, name in self._console_files(console).items()]
+
+    def encode_console(self, save: Save, console) -> dict[str, bytes | None]:
+        return {self._console_files(console)[save.key]: ps4_pack(TITLES[save.key], save.parts['Archive'])}
 
     # ---- importing --------------------------------------------------------------
 

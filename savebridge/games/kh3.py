@@ -18,6 +18,9 @@ thirteenth-order/kh3-save-editor (see THIRD_PARTY_NOTICES.md).
 
 system.bin is game-wide data and settings, not an index of the slots, so it is
 only copied with --all.
+
+PS4 and PS5 store the same bare save, but nobody has written down what they call the
+files, so savebridge goes by the S@vE header and takes the slot from the name.
 """
 
 from __future__ import annotations
@@ -198,6 +201,35 @@ class KingdomHearts3(Game):
 
     def encode_xbox(self, save: Save) -> dict[str, bytes]:
         return {f'{save.key}.bin': save.parts['Data']}
+
+    # ---- PlayStation --------------------------------------------------------------
+
+    playstation = ('CUSA12031', 'CUSA12025', 'CUSA11060', 'CUSA15072', 'PPSA35998', 'PPSA35999')
+
+    def _console_files(self, console) -> dict[str, str]:
+        """Logical key -> the file on the console that holds it."""
+        out: dict[str, str] = {}
+        folder = console.name.lower().replace('kh3sv2', '')     # which isn't slot 2
+        for name in console.files:
+            if console.read(name, 4) != MAGIC:
+                continue
+            numbers = [m[1] for n in (name, folder) if (m := re.search(r'(\d+)(\.\w+)?$', n))]
+            system = 'system' in f'{folder}/{name.lower()}'
+            key = 'system' if system else f'slot{int(numbers[0])}' if numbers else 'slot0'
+            if key in out:
+                raise SaveError(f'{console.name}: can\'t tell which of its files is {key}')
+            out[key] = name
+        return out
+
+    def decode_console(self, console) -> list[Save]:
+        return [self._save(key, check_plain(console.read(name), name), console.place)
+                for key, name in self._console_files(console).items()]
+
+    def encode_console(self, save: Save, console) -> dict[str, bytes | None]:
+        return {self._console_files(console)[save.key]: save.parts['Data']}
+
+    def made_with(self, save: Save) -> tuple[int, ...]:
+        return struct.unpack_from('<HH', save.parts['Data'], 8)
 
     # ---- importing ----------------------------------------------------------------
 

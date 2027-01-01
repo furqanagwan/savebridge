@@ -58,7 +58,54 @@ slot sizes and the XORed table head) as described by the reader in
 [Xeeynamo/KingdomSaveEditor](https://github.com/Xeeynamo/KingdomSaveEditor)
 (GPL-3.0). No code from that project is included.
 
-## XboxAuthNet
+The PS4 archive layout comes from the same reader.
 
-The app (`app/`) signs in to Xbox Live with [XboxAuthNet](https://github.com/AlphaBs/XboxAuthNet)
-(MIT), the library Xbox Achievement Unlocker also uses for its OAuth login.
+## GPUI and the app's other libraries
+
+The app is built with [GPUI](https://github.com/zed-industries/zed), Copyright
+2022 - 2025 Zed Industries, Inc., licensed under the
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+`app/src/controls/text_input.rs` follows GPUI's `input` example, with changes.
+The license texts of all libraries are in `LICENSES-LIBRARIES.txt` in each release.
+
+## Python
+
+Releases include [Python](https://www.python.org). Its license is
+`converter/LICENSE.txt` in the release.
+
+## Microsoft WebView2 loader
+
+```
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * The name of Microsoft Corporation, or the names of its contributors 
+may not be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## Xbox Live sign-in
+
+`app/src/services/xbox_live.rs` follows the protocol as used by
+[XboxAuthNet](https://github.com/AlphaBs/XboxAuthNet) (MIT). It contains no code from it.

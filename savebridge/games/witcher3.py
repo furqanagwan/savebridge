@@ -19,6 +19,12 @@ Xbox adds two small blobs:
   needs more of the game installed than a prologue save.
 
 No account ID anywhere. The Xbox-only input and settings containers are left alone.
+
+PlayStation keeps all saves in one console save, next to user.settings: per save a
+.sav with the Xbox layout, and a .req with the install chunks as text
+('content0;content1;'). There is no picture. The names have dots and other words for
+the kinds of save (Manual.11c607.7ea47400.3375e79.sav, CheckPt...). As documented by
+JKamsker/PS5SaveGame-Toolkit and, for the same names on Switch, cahian/w3save.
 """
 
 from __future__ import annotations
@@ -39,6 +45,7 @@ from .base import Game, ReadResult, Save, SaveError
 NAME = re.compile(r'(ManualSave|AutoSave|QuickSave|CheckPoint)_[0-9a-fA-F]+_[0-9a-fA-F]+_[0-9a-fA-F]+')
 MAGIC = b'SNFHFZLC'
 KINDS = {'ManualSave': 0, 'QuickSave': 1, 'AutoSave': 2, 'CheckPoint': 3}
+CONSOLE_NAME = re.compile(r'([A-Za-z]+)\.([0-9a-f]+)\.([0-9a-f]+)\.([0-9a-f]+)\.sav', re.I)
 TYPE_SIZES = {'Bool': 1, 'Uint8': 1, 'Int32': 4, 'Uint32': 4}
 
 
@@ -70,10 +77,13 @@ def relayout(sav: bytes, xbox: bool) -> bytes:
     return bytes(out)
 
 
-def body(sav: bytes) -> bytes:
+def body(sav: bytes, only: int | None = None) -> bytes:
+    """The decompressed save, or ``only`` its first bytes (up to a chunk)."""
     _, table = chunks(sav)
+    if only is not None:
+        table = table[:1]
     try:
-        return b''.join(decompress_block(sav[at:at + cs], ds) for cs, ds, at in table)
+        return b''.join(decompress_block(sav[at:at + cs], ds, only) for cs, ds, at in table)
     except Lz4Error as e:
         raise SaveError(f'Witcher 3 save data is damaged ({e})') from None
 
@@ -241,6 +251,36 @@ class Witcher3(Game):
         if 'png' in save.parts:
             blobs['scr'] = save.parts['png']
         return blobs
+
+    # ---- PlayStation ----------------------------------------------------------
+
+    playstation = ('CUSA00527', 'CUSA01439', 'CUSA01440', 'CUSA01441', 'CUSA01470', 'CUSA01490',
+                   'CUSA05571', 'CUSA05572', 'CUSA05573', 'CUSA05574', 'CUSA05644', 'CUSA05725',
+                   'PPSA03972', 'PPSA03977', 'PPSA04018', 'PPSA04019', 'PPSA04021',
+                   'PPSA10407', 'PPSA10408', 'PPSA10409', 'PPSA10410', 'PPSA10412')
+    console_shared = True
+
+    def decode_console(self, console) -> list[Save]:
+        out = []
+        for m in filter(None, map(CONSOLE_NAME.fullmatch, console.files)):
+            # Only 'Manual' and 'CheckPt' are documented, but the first letter tells all kinds apart.
+            kind = next((k for k in KINDS if k[0] == m[1][0].upper()), None)
+            if kind:
+                out.append(self._save('_'.join([kind, m[2], m[3], m[4]]), console.read(m[0]), None, console.place))
+        return out
+
+    def for_console(self, save: Save, console) -> Save:
+        """As a manual save, whose name on the console is known for certain."""
+        return replace(save, key='ManualSave_' + save.key.partition('_')[2], parts={'sav': save.parts['sav']})
+
+    def encode_console(self, save: Save, console) -> dict[str, bytes | None]:
+        name = 'Manual.' + save.key.partition('_')[2].replace('_', '.')
+        needs = required_content(body(save.parts['sav']))
+        return {f'{name}.sav': relayout(save.parts['sav'], xbox=True),
+                f'{name}.req': ''.join(f'{content};' for content in needs).encode()}
+
+    def made_with(self, save: Save) -> tuple[int, ...]:
+        return versions(body(save.parts['sav'], only=12))
 
     # ---- importing ------------------------------------------------------------
 

@@ -9,7 +9,7 @@ from savebridge.games import SaveError, get_game
 from savebridge.games import crimson_desert as cd
 from savebridge.platforms import SteamAccount
 from savebridge.wgs import WgsStore
-from tests.helpers import empty_wgs
+from tests.helpers import empty_wgs, on_console
 
 GAME = get_game('crimson-desert')
 ME = 76561198000000001
@@ -38,6 +38,18 @@ class FormatTest(unittest.TestCase):
         self.assertEqual((s.key, list(s.parts)), ('slot100', ['save']))
         self.assertEqual(GAME.identify(save_file(b'x'), 'wgs/slot3/lobby').key, 'slot3')
         self.assertIsNone(GAME.identify(save_file(b'x'), 'dl/save.save'))
+
+
+class PlayStationTest(unittest.TestCase):
+    def test_a_console_save_per_slot(self):
+        s = slot(b'p')
+        console = on_console('PPSA25286', 'slot103', {'save.save': s['save'], 'lobby.save': s['lobby']})
+        [save] = GAME.decode_console(console)
+        self.assertEqual((save.key, save.parts), ('slot103', s))
+        self.assertEqual(GAME.encode_console(save, console), {'save.save': s['save'], 'lobby.save': s['lobby']})
+        self.assertEqual(GAME.decode_console(on_console('PPSA25286', 'settings', {'user.cfg': b'x'})), [])
+        with self.assertRaisesRegex(SaveError, 'needs lobby.save'):
+            GAME.decode_console(on_console('PPSA25286', 'slot1', {'save.save': s['save']}))
 
 
 class EndToEndTest(unittest.TestCase):

@@ -15,6 +15,8 @@ settings (data) and a pointer to the save to continue from (savegame).
 The Xbox build also keeps an 'achievements' container with no Steam
 counterpart; it is left alone. Saves carry no account ID. Because this is a
 Play Anywhere title, anything written to Xbox syncs to Xbox consoles too.
+
+PS5 has a console save per container, with the same names and files.
 """
 
 from __future__ import annotations
@@ -147,6 +149,19 @@ class ControlResonant(Game):
 
     def encode_xbox(self, save: Save) -> dict[str, bytes]:
         return dict(save.parts)
+
+    # ---- PlayStation --------------------------------------------------------
+
+    playstation = ('PPSA34547',)
+
+    def decode_console(self, console) -> list[Save]:
+        if not CONTAINER.fullmatch(console.name):
+            return []
+        return [self.decode_xbox(console.name, {n: console.read(n) for n in console.files})]
+
+    def encode_console(self, save: Save, console) -> dict[str, bytes | None]:
+        # A slot is replaced as a whole here too.
+        return dict.fromkeys(console.files) | save.parts
 
     # ---- importing ----------------------------------------------------------
 

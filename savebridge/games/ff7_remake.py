@@ -12,6 +12,10 @@ bytes for a slot, starting 00 00 01 00 ... 'RESD'). Xbox wraps the same bytes:
 So Steam -> Xbox compresses and Xbox -> Steam decompresses; the raw save is
 byte-identical. The game's own deflate output differs from Python's, but it is
 standard zlib and either decompresses to the same bytes. No account ID inside.
+
+PS4 and PS5 store the raw save too, in a file called <name> without .sav. Every
+platform has the same size and the same format version (u32 at 0x20: 7 for Remake),
+which the game insists on: it reads the progress in any other version as empty.
 """
 
 from __future__ import annotations
@@ -48,6 +52,10 @@ def unwrap(data: bytes) -> bytes:
     return raw
 
 
+def version(raw: bytes) -> int:
+    return struct.unpack_from('<I', raw, 0x20)[0]
+
+
 def check_raw(key: str, raw: bytes) -> None:
     tag = b'COSD' if key.endswith('common') else b'RESD'
     if raw[16:20] != tag:
@@ -71,6 +79,10 @@ class Ff7Remake(Game):
     prefix = 'ff7remake'                       # file/container name prefix
     documents_folder = 'FINAL FANTASY VII REMAKE'
     reserved = 1                               # index reserved field the game writes
+    slot_size, common_size = 9_434_752, 1_056
+    format_version = 7
+    playstation = ('CUSA07211', 'CUSA07187', 'CUSA07052', 'CUSA16170',
+                   'PPSA01903', 'PPSA01911', 'PPSA01637', 'PPSA01773')
 
     @property
     def name_re(self) -> re.Pattern:
@@ -145,6 +157,25 @@ class Ff7Remake(Game):
     def encode_xbox(self, save: Save) -> dict[str, bytes]:
         return {BLOB: self.to_xbox(save.parts[BLOB])}
 
+    # ---- PlayStation --------------------------------------------------------------
+
+    def decode_console(self, console) -> list[Save]:
+        out = []
+        for name in filter(self.name_re.fullmatch, console.files):
+            raw = console.read(name)
+            common = name.endswith('common')
+            if len(raw) != (self.common_size if common else self.slot_size):
+                raise SaveError(f'{name}: {len(raw):,} bytes is not the size of a {self.name} save')
+            check_raw(name, raw)
+            if not common and version(raw) != self.format_version:
+                raise SaveError(f'{name}: made with another version of the game ({version(raw)}, not '
+                                f'{self.format_version}), which the PC game would not read')
+            out.append(Save(name, {BLOB: raw}, console.place))
+        return out
+
+    def encode_console(self, save: Save, console) -> dict[str, bytes | None]:
+        return {save.key: save.parts[BLOB]}
+
     # ---- importing --------------------------------------------------------------
 
     def identify(self, data: bytes, name: str, strict: bool = True) -> Save | None:
@@ -180,6 +211,9 @@ class Ff7Rebirth(Ff7Remake):
     prefix = 'ff7rebirth'
     documents_folder = 'FINAL FANTASY VII REBIRTH'
     reserved = 0
+    slot_size = 23_381_104
+    format_version = 14
+    playstation = ('PPSA08666', 'PPSA08668', 'PPSA08664', 'PPSA08670')
 
     def to_raw(self, key: str, data: bytes) -> bytes:
         if data[:1] == b'x':

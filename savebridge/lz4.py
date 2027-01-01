@@ -7,8 +7,8 @@ class Lz4Error(Exception):
     pass
 
 
-def decompress_block(src: bytes, size: int) -> bytes:
-    """Decode one raw LZ4 block that expands to ``size`` bytes."""
+def decompress_block(src: bytes, size: int, only: int | None = None) -> bytes:
+    """Decode one raw LZ4 block that expands to ``size`` bytes, or ``only`` its first bytes."""
     out = bytearray()
     i, n = 0, len(src)
     try:
@@ -25,7 +25,7 @@ def decompress_block(src: bytes, size: int) -> bytes:
                         break
             out += src[i:i + lit]
             i += lit
-            if i >= n:
+            if i >= n or (only is not None and len(out) >= only):
                 break
             off = src[i] | src[i + 1] << 8
             i += 2
@@ -48,6 +48,8 @@ def decompress_block(src: bytes, size: int) -> bytes:
                 out += (chunk * (ml // off + 1))[:ml]
     except IndexError:
         raise Lz4Error('truncated LZ4 block') from None
+    if only is not None:
+        return bytes(out[:only])
     if len(out) != size:
         raise Lz4Error(f'LZ4 block decoded to {len(out)} bytes, expected {size}')
     return bytes(out)

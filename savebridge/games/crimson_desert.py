@@ -10,6 +10,8 @@ version (see LukeFZ/pycrimson): no account or platform input, so files are
 byte-identical across Steam and Xbox. Neither file records its slot number, so
 a save can go into any slot. lobby holds the menu summary (character, level,
 display name); save holds the game state. Slots 0-2 are manual, 100+ automatic.
+
+PS5 has a console save per slot, with the same two files.
 """
 
 from __future__ import annotations
@@ -111,6 +113,22 @@ class CrimsonDesert(Game):
 
     def encode_xbox(self, save: Save) -> dict[str, bytes]:
         return dict(save.parts)
+
+    # ---- PlayStation ------------------------------------------------------------
+
+    playstation = ('PPSA25286',)
+
+    def decode_console(self, console) -> list[Save]:
+        parts = {BLOB_OF[n]: console.read(n) for n in console.files if n in BLOB_OF}
+        if not parts:
+            return []           # the settings
+        slot = re.search(r'\d+$', console.name)
+        key = f'slot{int(slot[0]) if slot else 0}'
+        self._check(key, parts)
+        return [Save(key, parts, console.place)]
+
+    def encode_console(self, save: Save, console) -> dict[str, bytes | None]:
+        return {FILES[blob]: data for blob, data in save.parts.items()}
 
     # ---- importing --------------------------------------------------------------
 
