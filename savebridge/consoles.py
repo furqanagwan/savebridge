@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
-from .games import GAMES, Game, ReadResult, Save, SaveError
+from .games import GAMES, Game, ReadResult, Save, SaveError, reading
 
 NAMES = {'ps3': 'PlayStation 3', 'ps4': 'PlayStation 4', 'ps5': 'PlayStation 5'}
 TITLE_ID = re.compile(r'[A-Z]{4}\d{5}')
@@ -234,10 +234,8 @@ def encrypted(paths: list[Path]) -> bool:
 # ---- as saves of a game ------------------------------------------------------
 
 def _decode(game: Game, console: ConsoleSave) -> list[Save]:
-    try:
+    with reading(f'{console.name}: '):
         return game.decode_console(console)
-    except (struct.error, LookupError, ValueError, OverflowError):
-        raise SaveError(f'{console.name}: damaged, or a kind of save Savebridge doesn\'t know') from None
 
 
 def _of(game: Game, found: list[ConsoleSave]) -> list[ConsoleSave]:

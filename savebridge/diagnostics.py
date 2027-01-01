@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import consoles, core
-from .games import GAMES, Game, ReadResult, Save, SaveError
+from .games import GAMES, Game, ReadResult, Save, SaveError, reading
 from .games.halo_campaign_evolved import (
     NO_DECODER, HaloCampaignEvolved, decode_checkpoint, ooz_path, player_mapping,
 )
@@ -172,8 +172,9 @@ def inspect_saves(paths: list[Path], game: Game | None = None) -> dict:
         recognized = False
         for adapter in candidates:
             try:
-                save = adapter.identify(data, name)
-            except (SaveError, GvasError, WgsError, OSError, ValueError):
+                with reading():
+                    save = adapter.identify(data, name)
+            except (SaveError, GvasError, WgsError, OSError):
                 problems.append({'input': index, 'game': adapter.id,
                                  'message': 'A candidate save could not be validated. '
                                             'Check its format and required native helper.'})
@@ -191,7 +192,8 @@ def inspect_saves(paths: list[Path], game: Game | None = None) -> dict:
             continue
         warnings = []
         try:
-            collected = adapter.collect(found)
+            with reading():
+                collected = adapter.collect(found)
         except SaveError:
             collected = ReadResult()
             warnings.append('Candidate files could not be assembled into complete saves.')
@@ -200,7 +202,8 @@ def inspect_saves(paths: list[Path], game: Game | None = None) -> dict:
         if collected.warnings:
             warnings.append('Some companion files could not be assembled into complete saves.')
         try:
-            adapter.prepare(list(collected.saves.values()), {})
+            with reading():
+                adapter.prepare(list(collected.saves.values()), {})
         except SaveError:
             # Do not serialize arbitrary adapter exception text into shareable reports.
             warnings.append('This set needs companion files or target profile data before import.')

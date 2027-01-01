@@ -115,8 +115,8 @@ def _changes(game: Game, saves: list[Save], dest: Target | consoles.Export) -> l
     out = []
     for s in saves:
         old = existing.get(s.key)
-        out.append({'key': s.key, 'text': game.describe(s), 'source': s.source.removeprefix('\\\\?\\'),
-                    'replaces': game.describe(old) if old else None,
+        out.append({'key': s.key, 'text': game.summary(s), 'source': s.source.removeprefix('\\\\?\\'),
+                    'replaces': game.summary(old) if old else None,
                     'same': bool(old and old.parts == s.parts),
                     # The mistake that hurts most: an old save over a newer one.
                     'older': bool(old and s.created and old.created and s.created < old.created)})
@@ -279,7 +279,7 @@ def cmd_list(args) -> int:
             tables[platform] = {}
             continue
         out[platform] = {'account': str(t.account), 'path': str(t.path), 'warnings': r.warnings,
-                         'saves': {k: {'text': game.describe(v),
+                         'saves': {k: {'text': game.summary(v),
                                        'created': v.created.isoformat() if v.created else None}
                                    for k, v in r.saves.items()}}
         tables[platform] = r.saves
@@ -291,7 +291,7 @@ def cmd_list(args) -> int:
     keys = sorted(set(tables['steam']) | set(tables['xbox']), key=game.key_order)
     if args.json:
         return _emit({'order': keys, **out})
-    rows = [(k, *[game.describe(tables[p][k]) if k in tables[p] else '-' for p in ('steam', 'xbox')])
+    rows = [(k, *[game.summary(tables[p][k]) if k in tables[p] else '-' for p in ('steam', 'xbox')])
             for k in keys]
     w = [max([len(r[i]) for r in rows] + [len(h)]) for i, h in enumerate(('save', 'Steam', 'Xbox'))]
     print(f'\n{"save":<{w[0]}}  {"Steam":<{w[1]}}  Xbox')
@@ -348,12 +348,12 @@ def cmd_export(args) -> int:
         return _to_playstation(game, saves, args, report)
     out = Path(args.out)
     report.data['target'] = {'store': 'folder', 'account': 'loose files', 'path': str(out)}
-    report.data['saves'] = [{'key': s.key, 'text': game.describe(s), 'source': s.source,
+    report.data['saves'] = [{'key': s.key, 'text': game.summary(s), 'source': s.source,
                              'replaces': None, 'same': False, 'older': False} for s in saves]
     for s in saves:
         if not args.dry_run:
             game.write_files('steam', long_path(out), s)  # Steam's loose-file layout travels well
-        report.say(f'  {s.key:<14} {game.describe(s)}')
+        report.say(f'  {s.key:<14} {game.summary(s)}')
     if args.dry_run:
         report.say('\nDry run: nothing written.')
         return report.done()
@@ -460,7 +460,7 @@ def cmd_submit(args) -> int:
     for w in community.possible_binary_ids(saves):
         print(f'  note: {w}')
     for s in saves:
-        print(f'  {s.key:<20} {game.describe(s)}')
+        print(f'  {s.key:<20} {game.summary(s)}')
     print(f'\n  {folder.absolute()}\n\nAdd this folder to the repository with a pull request: '
           f'{REPOSITORY}/tree/main/saves#sharing-a-save')
     return 0

@@ -96,7 +96,10 @@ class Kcd2(Game):
 
     def _save(self, key: str, parts: dict[str, bytes], source: str) -> Save:
         newest = description(parts[newest_first(parts)[0]])
-        created = dt.datetime.fromtimestamp(int(attr(newest, 'SaveTime') or 0))
+        try:
+            created = dt.datetime.fromtimestamp(int(attr(newest, 'SaveTime') or 0))
+        except OSError:   # Windows, for a time it doesn't know
+            created = None
         return Save(key, parts, source, created)
 
     # ---- Steam ------------------------------------------------------------------

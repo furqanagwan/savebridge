@@ -24,8 +24,10 @@ another platform or another account.
 from __future__ import annotations
 
 import datetime as dt
+import struct
 import zlib
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -34,6 +36,15 @@ from ..platforms import Account
 
 class SaveError(Exception):
     pass
+
+
+@contextmanager
+def reading(what: str = ''):
+    """Around a plugin that reads a file: what a damaged one makes it run into becomes a SaveError."""
+    try:
+        yield
+    except (struct.error, LookupError, ValueError, TypeError, ArithmeticError) as e:
+        raise SaveError(f"{what}damaged, or a kind of save Savebridge doesn't know") from e
 
 
 MAX_UNPACKED = 64 * 1024 * 1024   # no save is as big, but a small crafted file could fill the memory
@@ -120,6 +131,14 @@ class Game(ABC):
 
     def describe(self, save: Save) -> str:
         return save.created.strftime('%Y-%m-%d %H:%M') if save.created else 'present'
+
+    def summary(self, save: Save) -> str:
+        """describe(), or what is wrong with the save."""
+        try:
+            with reading():
+                return self.describe(save)
+        except SaveError as e:
+            return str(e)
 
     # ---- plain save files (Steam, and Xbox when xbox_uses_wgs is False) -----
 

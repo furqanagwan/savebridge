@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 
 from . import consoles, platforms
-from .games import Game, ReadResult, Save, SaveError
+from .games import Game, ReadResult, Save, SaveError, reading
 from .platforms import (Account, LocalAccount, SteamAccount, XboxAccount, active_steam_user,
                         backup, long_path, parse_steam_id, parse_xuid, running_processes,
                         steam_users, xbox_accounts)
@@ -110,14 +110,17 @@ class Target:
         if not self.uses_wgs:
             if not self.io_path.is_dir():
                 return ReadResult()
-            return self.game.read_files(self.platform, self.io_path)
+            with reading():
+                return self.game.read_files(self.platform, self.io_path)
         found, warnings = [], []
         for name, (changed, blobs) in self.containers().items():
             try:
-                found += [(s, changed) for s in self.game.decode_xbox_all(name, blobs())]
+                with reading():
+                    found += [(s, changed) for s in self.game.decode_xbox_all(name, blobs())]
             except (SaveError, WgsError, OSError) as ex:
                 warnings.append(f'{name}: {ex}')
-        r = self.game.join_xbox(found)
+        with reading():
+            r = self.game.join_xbox(found)
         r.warnings[:0] = warnings
         return r
 
@@ -329,7 +332,8 @@ def scan(game: Game, paths: list[Path], strict: bool = True) -> ReadResult:
     found, warnings, groups = [], [], {}
     for group, name, data in _iter_files(paths):
         try:
-            s = game.identify(data, name, strict)
+            with reading():
+                s = game.identify(data, name, strict)
         except SaveError as e:
             warnings.append(f'{name}: {e}')
             continue
@@ -340,7 +344,8 @@ def scan(game: Game, paths: list[Path], strict: bool = True) -> ReadResult:
         listing = '\n  '.join(f'{g}  ({", ".join(sorted(set(k)))})' for g, k in sorted(groups.items()))
         raise SaveError(f'found saves in {len(groups)} different folders; import one at a time:'
                         f'\n  {listing}')
-    r = game.collect(found)
+    with reading():
+        r = game.collect(found)
     r.warnings[:0] = warnings
     if not r.saves and consoles.encrypted(paths):
         raise SaveError(consoles.ENCRYPTED)
@@ -415,4 +420,5 @@ def read_backup(game: Game, b: Backup) -> ReadResult:
             z.extractall(root)
         if owner.uses_wgs:
             return Target(game, 'xbox', XboxAccount(owner.account.xuid, Path(tmp)), root / 'xgs').read()
-        return game.read_files(b.platform, root)
+        with reading():
+            return game.read_files(b.platform, root)
