@@ -12,13 +12,12 @@
   "saves": [
     {
       "key": "cuphead_player_data_v1_slot_0",
-      "summary": "10/10 levels, 40 coins",
       "files": [
         {
           "part": "Data",
-          "path": "files/cuphead_player_data_v1_slot_0/Data.json",
-          "size": 774,
-          "sha256": "f2fc17a9c18e0a360dd7bdd6a50a3fe7b9fe9cdeccdcb85996c68a51038a6d09"
+          "path": "files/cuphead_player_data_v1_slot_0/Data.bin",
+          "size": 935,
+          "sha256": "fd6a5ce89e81811aa984d4f9225d14ba48353fd187f8744c0ab7fe5d303abf93"
         }
       ]
     }
