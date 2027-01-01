@@ -17,11 +17,13 @@ pub fn backups_folder() -> PathBuf {
 pub struct Settings {
     /// Show what the controller's buttons do while one is connected.
     pub controller_hints: bool,
+    /// The update that the user closed the message about.
+    pub skipped_update: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { controller_hints: true }
+        Self { controller_hints: true, skipped_update: String::new() }
     }
 }
 

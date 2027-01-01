@@ -17,7 +17,7 @@ use gpui::{
     App, AppContext, Bounds, Image, ImageFormat, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
 
-use services::{library::Library, settings::Settings, xbox_live::XboxLive};
+use services::{library::Library, settings::Settings, updates, xbox_live::XboxLive};
 use shell::Shell;
 
 fn main() {
@@ -27,6 +27,7 @@ fn main() {
         cx.set_global(Settings::load());
         Library::init(cx);
         XboxLive::init(cx);
+        updates::check(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
