@@ -1,12 +1,16 @@
 """Files come from strangers, and some are damaged. Every game has to say so, and never fail in another way."""
+import io
 import random
 import tempfile
 import unittest
+import zipfile
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from unittest import mock
 
 from savebridge import core
+from savebridge.diagnostics import inspect_saves
 from savebridge.games import GAMES, Game, Save, SaveError
 from savebridge.package import NOBODY
 from savebridge.platforms import long_path
@@ -61,6 +65,32 @@ class DamagedFilesTest(unittest.TestCase):
         save = SAMPLES['kcd2']()[0]
         broken = Save('playline1', {'manual1.whs': save.parts['manual1.whs'].replace(b'UIDescription', b'UI-escription')})
         self.assertEqual([game.summary(s)[:7] for s in (save, broken)], ['2 saves', 'damaged'])
+
+
+class DamagedZipTest(unittest.TestCase):
+    def test_what_is_wrong_with_a_zip(self):
+        packed = io.BytesIO()
+        with zipfile.ZipFile(packed, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('saves/slot.sav', bytes(range(256)) * 40)
+        good = packed.getvalue()
+        listing = good.index(b'PK\1\2')   # at the end, with the flags of each file again
+        password = bytearray(good)
+        password[6] |= 1
+        password[listing + 8] |= 1
+        files = {
+            'a stopped download': (good[:len(good) // 2], 'is damaged or not complete'),
+            'no longer a file where one was': (bytes(4) + good[4:], 'is damaged or not complete'),
+            'other bytes in the middle': (good[:90] + bytes(30) + good[120:], 'is damaged or not complete'),
+            'a wrong position': (good[:-6] + b'\xff\xff\xff\x7f' + good[-2:], 'is damaged or not complete'),
+            'a password': (bytes(password), 'has to be unzipped first'),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, 'download.zip')
+            for what, (data, why) in files.items():
+                path.write_bytes(data)
+                for read in (partial(core.scan, GAMES['cuphead']), inspect_saves):
+                    with self.subTest(what), self.assertRaisesRegex(SaveError, f'^download.zip {why}'):
+                        read([path])
 
 
 if __name__ == '__main__':

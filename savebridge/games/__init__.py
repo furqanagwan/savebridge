@@ -1,6 +1,6 @@
 """Registry of supported games. To add one, subclass ``Game`` and list it here."""
 
-from .base import Game, ReadResult, Save, SaveError, reading
+from .base import Game, ReadResult, Save, SaveError, is_zip, open_zip, reading
 from .beast_of_reincarnation import BeastOfReincarnation
 from .bioshock_2 import BioShock2
 from .bioshock_infinite import BioShockInfinite

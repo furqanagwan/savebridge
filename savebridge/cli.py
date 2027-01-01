@@ -6,7 +6,6 @@ import argparse
 import json
 import os
 import sys
-import zipfile
 from pathlib import Path
 
 from . import REPOSITORY, community, consoles, package
@@ -385,7 +384,7 @@ def cmd_inspect(args) -> int:
         raise SaveError('an inspection input does not exist')
     try:
         report = inspect_saves(paths, get_game(args.game) if args.game else None)
-    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, WgsError, SaveError):
+    except (OSError, ValueError, WgsError):
         raise SaveError('could not read an inspection input') from None
     if args.json:
         return _emit(report)

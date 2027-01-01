@@ -21,7 +21,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from .games import Game, ReadResult, Save, SaveError
+from .games import Game, ReadResult, Save, SaveError, is_zip, open_zip
 from .platforms import STEAM_ID64_BASE, SteamAccount, long_path
 
 FORMAT = 'savebridge-save'
@@ -283,9 +283,9 @@ def _manifest_of(path: Path):
             return None
         with (path / MANIFEST).open('rb') as f:
             return parse(f.read(MAX_MANIFEST + 1))
-    if not zipfile.is_zipfile(path):
+    if not is_zip(path):
         return None
-    with zipfile.ZipFile(path) as z:
+    with open_zip(path) as z:
         top = _top(z)
         if top is None:
             return None
@@ -306,7 +306,7 @@ def files_of(path: Path) -> dict[str, bytes]:
         found.pop(MANIFEST, None)
         check_size(sum(p.stat().st_size for p in found.values()))
         return {name: p.read_bytes() for name, p in found.items()}
-    with zipfile.ZipFile(path) as z:
+    with open_zip(path) as z:
         top = _top(z) or ''
         found = [i for i in z.infolist() if not i.is_dir() and i.filename != top + MANIFEST]
         check_size(sum(i.file_size for i in found))
@@ -317,7 +317,7 @@ def is_package(path: Path) -> bool:
     """A shared save: its folder, or a ZIP of that."""
     try:
         manifest = _manifest_of(path)
-    except (SaveError, OSError, zipfile.BadZipFile, RuntimeError):
+    except (SaveError, OSError):
         return False
     return isinstance(manifest, dict) and manifest.get('format') == FORMAT
 
@@ -328,7 +328,7 @@ def read(path: Path) -> tuple[dict, dict[str, bytes]]:
         manifest = _manifest_of(path)
         check_version(manifest)
         files = files_of(path)
-    except (OSError, zipfile.BadZipFile, RuntimeError) as e:
+    except OSError as e:
         raise SaveError(f'not a readable shared save ({e})') from None
     wrong = problems(manifest, files)
     if wrong:

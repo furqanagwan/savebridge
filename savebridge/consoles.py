@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
 
-from .games import GAMES, Game, ReadResult, Save, SaveError, reading
+from .games import GAMES, Game, ReadResult, Save, SaveError, is_zip, open_zip, reading
 
 NAMES = {'ps3': 'PlayStation 3', 'ps4': 'PlayStation 4', 'ps5': 'PlayStation 5'}
 TITLE_ID = re.compile(r'[A-Z]{4}\d{5}')
@@ -125,7 +125,7 @@ def _load(path: Path, limit: int = -1) -> bytes:
 def _unzip(path: Path, info: zipfile.ZipInfo, limit: int = -1) -> bytes:
     if limit < 0 and info.file_size > MAX_FILE:
         raise SaveError(f'{info.filename} is too large for a save')
-    with zipfile.ZipFile(path) as z, z.open(info) as f:
+    with open_zip(path) as z, z.open(info) as f:
         return f.read(limit)
 
 
@@ -133,10 +133,10 @@ def _listing(path: Path) -> dict[str, Read]:
     """Every file in a folder or ZIP: its path in there, and how to read it."""
     if path.is_dir():
         return {f.relative_to(path).as_posix(): partial(_load, f) for f in sorted(path.rglob('*')) if f.is_file()}
-    if not zipfile.is_zipfile(path):
+    if not is_zip(path):
         return {path.name: partial(_load, path)} if path.is_file() else {}
     out = {}
-    with zipfile.ZipFile(path) as z:
+    with open_zip(path) as z:
         for info in z.infolist():
             parts = [p for p in info.filename.replace('\\', '/').split('/') if p not in ('', '.')]
             # The names become paths on the way back, so they may not lead out of the folder.
@@ -224,7 +224,7 @@ def encrypted(paths: list[Path]) -> bool:
         for read in _listing(path).values():
             try:
                 head = read(16)
-            except (OSError, zipfile.BadZipFile, NotImplementedError, RuntimeError):
+            except (OSError, SaveError):
                 continue
             if head[:8] == b'pfsSKKey' or head[8:] == (20130315).to_bytes(8, 'little'):
                 return True

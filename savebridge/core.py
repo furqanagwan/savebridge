@@ -6,14 +6,13 @@ import datetime as dt
 import os
 import re
 import tempfile
-import zipfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
 from . import consoles, platforms
-from .games import Game, ReadResult, Save, SaveError, reading
+from .games import Game, ReadResult, Save, SaveError, is_zip, open_zip, reading
 from .platforms import (Account, LocalAccount, SteamAccount, XboxAccount, active_steam_user,
                         backup, long_path, parse_steam_id, parse_xuid, running_processes,
                         steam_users, xbox_accounts)
@@ -299,8 +298,8 @@ def _iter_files(paths: list[Path]):
                     p = d / f
                     if p.stat().st_size <= MAX_IMPORT_FILE:
                         yield _display(d), _display(p), p.read_bytes()
-        elif zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path) as z:
+        elif is_zip(path):
+            with open_zip(path) as z:
                 for info in z.infolist():
                     if not info.is_dir() and info.file_size <= MAX_IMPORT_FILE:
                         parent = info.filename.rpartition('/')[0]
@@ -416,7 +415,7 @@ def read_backup(game: Game, b: Backup) -> ReadResult:
     owner = backup_owner(game, b)
     with tempfile.TemporaryDirectory(prefix='savebridge-restore-') as tmp:
         root = long_path(Path(tmp))
-        with zipfile.ZipFile(long_path(b.path)) as z:
+        with open_zip(long_path(b.path)) as z:
             z.extractall(root)
         if owner.uses_wgs:
             return Target(game, 'xbox', XboxAccount(owner.account.xuid, Path(tmp)), root / 'xgs').read()

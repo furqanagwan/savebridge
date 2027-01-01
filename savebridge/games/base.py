@@ -24,7 +24,9 @@ another platform or another account.
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import struct
+import zipfile
 import zlib
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
@@ -45,6 +47,28 @@ def reading(what: str = ''):
         yield
     except (struct.error, LookupError, ValueError, TypeError, ArithmeticError) as e:
         raise SaveError(f"{what}damaged, or a kind of save Savebridge doesn't know") from e
+
+
+def is_zip(path: Path) -> bool:
+    """Whether it is a ZIP, also if its end is missing because the download stopped."""
+    if not path.is_file():
+        return False
+    with path.open('rb') as f:
+        return f.read(4) == b'PK\3\4' or zipfile.is_zipfile(path)
+
+
+@contextmanager
+def open_zip(path: Path):
+    """The ZIP at ``path``. One that is damaged or has a password gives a SaveError."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            yield z
+    except (zipfile.BadZipFile, zlib.error, struct.error, EOFError, ValueError, OSError) as e:
+        if getattr(e, 'errno', errno.EINVAL) != errno.EINVAL:   # EINVAL: a position that can't be
+            raise
+        raise SaveError(f'{path.name} is damaged or not complete. If you downloaded it, try that again.') from e
+    except RuntimeError as e:
+        raise SaveError(f'{path.name} has to be unzipped first ({e})') from e
 
 
 MAX_UNPACKED = 64 * 1024 * 1024   # no save is as big, but a small crafted file could fill the memory
