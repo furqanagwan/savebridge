@@ -1,0 +1,26 @@
+{
+  "$schema": "../../../save.schema.json",
+  "format": "savebridge-save",
+  "version": 2,
+  "game": "cuphead",
+  "title": "Made-up save for testing the checks",
+  "description": "Not a real save.",
+  "author": "test",
+  "platform": "steam",
+  "game_version": "1.0",
+  "created": "2027-01-01",
+  "saves": [
+    {
+      "key": "cuphead_player_data_v1_slot_0",
+      "summary": "10/10 levels, 40 coins",
+      "files": [
+        {
+          "part": "Data",
+          "path": "files/cuphead_player_data_v1_slot_0/Data.json",
+          "size": 774,
+          "sha256": "f2fc17a9c18e0a360dd7bdd6a50a3fe7b9fe9cdeccdcb85996c68a51038a6d09"
+        }
+      ]
+    }
+  ]
+}
