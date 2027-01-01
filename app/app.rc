@@ -1,4 +1,5 @@
 #pragma code_page(65001)
+#include "version.h"
 1 ICON "assets/savebridge.ico"
 
 1 VERSIONINFO
@@ -12,6 +13,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Savebridge"
       VALUE "ProductName", "Savebridge"
+      VALUE "FileVersion", APP_VERSION_TEXT
+      VALUE "ProductVersion", APP_VERSION_TEXT
       VALUE "OriginalFilename", "Savebridge.exe"
       VALUE "LegalCopyright", "MIT license"
     END
