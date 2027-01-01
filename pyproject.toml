@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "savebridge"
-version = "0.1.0"
-description = "Move PC game saves between Steam and Xbox PC, and between accounts."
+version = "0.3.0"
+description = "Move game saves between Steam, Xbox PC and PlayStation, and between accounts."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []

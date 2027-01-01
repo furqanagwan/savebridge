@@ -141,7 +141,7 @@ def find_id(f: File, seed: int, variant: int, candidates=()) -> int | None:
     lib = native()
     if lib is None:
         raise DsssError('finding the account ID of this save needs the native helper '
-                        '(savebridge/_native/dsss_find.dll; see native/README.md)')
+                        '(savebridge/_native/dsss_find.dll, built by native/build.cmd)')
     found = lib.dsss_find_id(f._id_state(seed), f.target_mask(), variant)
     return None if found < 0 else found
 

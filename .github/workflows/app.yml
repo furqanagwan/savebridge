@@ -1,0 +1,70 @@
+name: App and converter
+
+on:
+  pull_request:
+    paths-ignore: ['saves/**']
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['saves/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  converter:
+    name: Converter, Python ${{ matrix.python }}
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        # The oldest version we support, and the one that comes with the app.
+        python: ['3.10', '3.14']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -t .
+
+  app:
+    name: Desktop app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the helper for Capcom saves
+        shell: cmd
+        run: native\build.cmd
+      - name: Test
+        # As a release build, so that packaging can use the same libraries.
+        working-directory: app
+        run: cargo test --release --locked
+      - name: Package
+        run: app\package.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/savebridge-*-windows-x64.zip
+          archive: false
+          if-no-files-found: error
+
+  release:
+    # Pushing the tag v1.2.3 makes a draft release of version 1.2.3. Publish it on GitHub.
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [converter, app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: savebridge-*-windows-x64.zip
+          merge-multiple: true
+          skip-decompress: true
+      - name: Make the release
+        # Fails if the version in app/Cargo.toml is not the one in the tag.
+        run: gh release create "$TAG" "savebridge-${TAG#v}-windows-x64.zip" --draft --verify-tag --title "savebridge ${TAG#v}" --generate-notes

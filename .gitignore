@@ -5,19 +5,13 @@ build/
 dist/
 .venv/
 
-# .NET desktop app build output and local IDE settings
-**/bin/
-**/obj/
-.vs/
-*.csproj.user
-
 # never commit real save data
 *.sav
 containers.index
 container.*
 
-# built by nativeuild.cmd
+# built by native/build.cmd and native/build_ooz.ps1
 savebridge/_native/
 
-# Rust desktop app build output
+# desktop app build output
 app/target/
