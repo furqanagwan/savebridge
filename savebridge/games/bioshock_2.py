@@ -43,7 +43,7 @@ from itertools import accumulate
 from pathlib import Path
 
 from ..platforms import Account, documents_dir
-from .base import Game, ReadResult, Save, SaveError
+from .base import Game, ReadResult, Save, SaveError, check_unpacked
 
 LABEL, DLC, MAIN = PARTS = ('label.bsh', 'DLContentInfo.pkg', 'mainSave.bsg')   # of a save
 XBOX_FOLDER = 'BIO2_SaveGames'
@@ -131,6 +131,7 @@ def _blocks(package: bytes) -> list[tuple[bytes, int]]:
         starts = struct.unpack_from(f'<{count}I', package, HEAD + 4)
         if starts[:1] != (HEAD + 4 + 4 * count,):
             raise SaveError(DAMAGED)
+        check_unpacked(count * BLOCK)
         for start, end in zip(starts, (*starts[1:], len(package))):
             packed, size = struct.unpack_from('<2I', package, start)
             if start + 8 + packed != end or size > BLOCK:

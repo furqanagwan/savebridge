@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..platforms import Account, SteamAccount, documents_dir
-from .base import Game, ReadResult, Save, SaveError
+from .base import Game, ReadResult, Save, SaveError, inflate
 
 ENTRY = 0x158
 PS4_ENTRY = 0x58
@@ -184,9 +184,9 @@ def xbox_unpack(t: Title, blob: bytes, name: str) -> bytes:
         return check_archive(t, blob[16:], name)
     size = struct.unpack_from('<I', blob, 16)[0]
     try:
-        archive = zlib.decompress(blob[32:32 + size])
-    except zlib.error as e:
-        raise SaveError(f'{name}: damaged ({e})') from None
+        archive = inflate(blob[32:32 + size])
+    except SaveError as e:
+        raise SaveError(f'{name}: {e}') from None
     return check_archive(t, archive, name)
 
 

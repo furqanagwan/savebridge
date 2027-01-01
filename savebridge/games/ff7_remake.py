@@ -27,7 +27,7 @@ import zlib
 from pathlib import Path
 
 from ..platforms import Account, SteamAccount, documents_dir
-from .base import Game, ReadResult, Save, SaveError
+from .base import Game, ReadResult, Save, SaveError, inflate
 
 BLOB = 'Data'
 
@@ -43,10 +43,7 @@ def unwrap(data: bytes) -> bytes:
     csize, rsize = struct.unpack_from('<II', data, 4)
     if csize != len(data) - 20:
         raise SaveError('truncated Xbox save')
-    try:
-        raw = zlib.decompress(data[20:])
-    except zlib.error as e:
-        raise SaveError(f'corrupt Xbox save ({e})') from None
+    raw = inflate(data[20:])
     if len(raw) != rsize:
         raise SaveError('Xbox save size mismatch')
     return raw
@@ -219,10 +216,7 @@ class Ff7Rebirth(Ff7Remake):
 
     def to_raw(self, key: str, data: bytes) -> bytes:
         if data[:1] == b'x':
-            try:
-                data = zlib.decompress(data)
-            except zlib.error as e:
-                raise SaveError(f'{key}: corrupt Xbox save ({e})') from None
+            data = inflate(data)
         check_raw(key, data)
         return data
 

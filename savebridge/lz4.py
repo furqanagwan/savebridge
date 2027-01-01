@@ -38,6 +38,8 @@ def decompress_block(src: bytes, size: int, only: int | None = None) -> bytes:
                     if b != 255:
                         break
             ml += 4
+            if len(out) + ml > size:
+                raise Lz4Error(f'LZ4 block has more than the expected {size} bytes')
             start = len(out) - off
             if off == 0 or start < 0:
                 raise Lz4Error('bad match offset')

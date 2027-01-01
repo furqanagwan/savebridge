@@ -60,7 +60,7 @@ closed, and it never gets here. Three things are checked:
 
 - **It is a save.** Savebridge has to be able to load it as a save of its game.
   Programs, scripts, archives and documents are refused, and so is a save with a
-  program hidden inside.
+  program hidden inside, or a small file that would unpack to gigabytes.
 - **It doesn't trick the game.** Some games can be made to start a program by
   what a save says. Saves with the known ways to do that are refused.
 - **An antivirus finds nothing.** Microsoft Defender scans every upload, and the

@@ -40,7 +40,7 @@ from pathlib import Path
 from ..lz4 import Lz4Error, decompress_block
 from ..platforms import Account, XboxAccount, documents_dir, long_path
 from ..wgs import WgsError, WgsStore
-from .base import Game, ReadResult, Save, SaveError
+from .base import Game, ReadResult, Save, SaveError, check_unpacked
 
 NAME = re.compile(r'(ManualSave|AutoSave|QuickSave|CheckPoint)_[0-9a-fA-F]+_[0-9a-fA-F]+_[0-9a-fA-F]+')
 MAGIC = b'SNFHFZLC'
@@ -63,6 +63,7 @@ def chunks(sav: bytes) -> tuple[int, list[tuple[int, int, int]]]:
         pos += cs
     if pos != len(sav):
         raise SaveError(f'Witcher 3 save is {len(sav)} bytes, its chunks say {pos}')
+    check_unpacked(sum(ds for _, ds, _ in out))
     return head, out
 
 

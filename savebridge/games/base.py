@@ -24,6 +24,7 @@ another platform or another account.
 from __future__ import annotations
 
 import datetime as dt
+import zlib
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -33,6 +34,27 @@ from ..platforms import Account
 
 class SaveError(Exception):
     pass
+
+
+MAX_UNPACKED = 64 * 1024 * 1024   # no save is as big, but a small crafted file could fill the memory
+
+
+def check_unpacked(size: int) -> None:
+    if size > MAX_UNPACKED:
+        raise SaveError('this file unpacks to far more than a save has')
+
+
+def inflate(stream: bytes) -> bytes:
+    """What is in a zlib stream."""
+    z = zlib.decompressobj()
+    try:
+        data = z.decompress(stream, MAX_UNPACKED + 1)
+    except zlib.error as e:
+        raise SaveError(f'damaged ({e})') from None
+    check_unpacked(len(data))
+    if not z.eof:
+        raise SaveError('damaged (incomplete)')
+    return data
 
 
 @dataclass
