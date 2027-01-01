@@ -7,8 +7,12 @@ use gpui::{
 
 use super::{Page, content_width, frame, game::GameTab, tiles};
 use crate::{
-    controls::{Button, NoticeBar, Notice, Scroller, art, busy, caption, focus_target, heading, icon, panel, soft, strong, subheading},
-    services::library::{Game, Library},
+    controls::{Button, NoticeBar, Notice, Scroller, Severity, art, busy, caption, focus_target, heading, icon, panel, soft, strong, subheading},
+    services::{
+        library::{Game, Library},
+        settings::Settings,
+        updates::{self, Update},
+    },
     shell::{self, Section},
     theme::{self, icon},
 };
@@ -27,7 +31,29 @@ impl HomePage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let library = Library::shared(cx);
         let changed = cx.observe(&library, |_, _, cx| cx.notify());
+        cx.observe_global::<Update>(|_, cx| cx.notify()).detach();
         Self { library, scroller: Scroller::new(cx), _library_changed: changed }
+    }
+
+    /// Says that there is a newer version, until the user closes it.
+    fn update(&self, cx: &mut Context<Self>) -> Option<NoticeBar> {
+        let version = cx.global::<Update>().0.clone()?;
+        if cx.global::<Settings>().skipped_update.as_str() == version.as_ref() {
+            return None;
+        }
+        let notice = Notice::new(
+            Severity::Info,
+            format!("savebridge {version} is available"),
+            "Download the new version and unzip it over this one while savebridge is closed. Your saves and backups stay.",
+        );
+        let bar = NoticeBar::new("update", notice).action("Download", |_, _, cx| cx.open_url(updates::DOWNLOAD));
+        Some(bar.on_close(cx.listener(move |_, _, _, cx| {
+            let mut settings = cx.global::<Settings>().clone();
+            settings.skipped_update = version.to_string();
+            settings.save();
+            cx.set_global(settings);
+            cx.notify();
+        })))
     }
 
     /// The large card: the game with the newest save, or a welcome.
@@ -184,6 +210,7 @@ impl Render for HomePage {
             .on_click(|_, window, cx| shell::open(Section::Library, window, cx));
         let content = div()
             .gap_6()
+            .children(self.update(cx))
             .children(error.map(|error| NoticeBar::new("home error", Notice::error("Something went wrong", error))))
             .child(cards)
             .child(

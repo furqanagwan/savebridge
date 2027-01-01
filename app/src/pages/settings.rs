@@ -12,7 +12,7 @@ use crate::{
         panel, row, soft, strong, subheading,
     },
     gamepad,
-    services::{cli, desktop, library::Library, metadata, settings, settings::Settings},
+    services::{cli, desktop, library::Library, metadata, settings, settings::Settings, updates::{self, Update}},
     theme::{self, icon},
 };
 
@@ -60,6 +60,7 @@ impl SettingsPage {
         let library = Library::shared(cx);
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
         cx.observe_global::<gamepad::Connected>(|_, cx| cx.notify()).detach();
+        cx.observe_global::<Update>(|_, cx| cx.notify()).detach();
         Self { library, category: Category::Controller, result: None, scroller: Scroller::new(cx) }
     }
 
@@ -190,7 +191,7 @@ impl SettingsPage {
         ]
     }
 
-    fn about(&self) -> Vec<AnyElement> {
+    fn about(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let title = div()
             .flex()
             .items_center()
@@ -203,7 +204,13 @@ impl SettingsPage {
                     .flex_col()
                     .child(subheading("savebridge"))
                     .child(soft(concat!("Version ", env!("CARGO_PKG_VERSION")))),
-            );
+            )
+            .children(cx.global::<Update>().0.clone().map(|version| {
+                Button::new("update")
+                    .label(format!("Download {version}"))
+                    .trailing(icon::LINK)
+                    .on_click(|_, _, cx| cx.open_url(updates::DOWNLOAD))
+            }));
         let section = |title: &'static str, text: &'static str| {
             div().flex().flex_col().gap_1().child(strong(title)).child(soft(text)).into_any_element()
         };
@@ -233,7 +240,7 @@ impl SettingsPage {
             section(
                 "Privacy",
                 "Your saves stay on this PC. The app goes online for artwork and descriptions from Steam, for community \
-                 saves from GitHub, and for your own Xbox profile if you sign in.",
+                 saves and news of updates from GitHub, and for your own Xbox profile if you sign in.",
             ),
             div()
                 .flex()
@@ -266,7 +273,7 @@ impl Render for SettingsPage {
             Category::Controller => self.controller(cx),
             Category::Games => self.games(cx),
             Category::Storage => self.storage(),
-            Category::About => self.about(),
+            Category::About => self.about(cx),
         };
         let content = div().gap_6().child(heading("Settings")).child(
             panel()

@@ -10,5 +10,6 @@ pub mod models;
 mod protect;
 pub mod settings;
 mod sign_in;
+pub mod updates;
 pub mod writes;
 pub mod xbox_live;
