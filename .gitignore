@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+
+# never commit real save data
+*.sav
+containers.index
+container.*
+
+# built by native/build.cmd and native/build_ooz.ps1
+savebridge/_native/
+
+# desktop app build output
+app/target/
