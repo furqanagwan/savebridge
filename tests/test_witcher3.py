@@ -12,7 +12,7 @@ from tests.helpers import empty_wgs, on_console
 
 GAME = get_game('witcher3')
 MINE = 'ManualSave_53db9_7ea48c00_3cca28d'
-THEIRS = 'ManualSave_11c607_7ea47400_3375e79'
+THEIRS = 'ManualSave_1a2b3c_4d5e6f00_7a8b9c0'
 META = (b'{\n    "saveMetadata": {\n        "initial buildID": "5.0 test ",\n        "current buildID": "5.0 test ",\n'
         b'        "gameVersion": 29,\n        "saveVersion": 66,\n        "buildPatch": 0,\n'
         b'        "platform": "PC"\n    }\n}\0')
@@ -87,16 +87,16 @@ class PlayStationTest(unittest.TestCase):
         raw, other = raw_save([1, 1]), raw_save([1])
         console = on_console('PPSA04018', 'WITCHER3', {
             'user.settings': b'[Rendering]',
-            'Manual.11c607.7ea47400.3375e79.sav': sav_file(raw, xbox=True),
-            'Manual.11c607.7ea47400.3375e79.req': b'content0;content1;',
+            'Manual.1a2b3c.4d5e6f00.7a8b9c0.sav': sav_file(raw, xbox=True),
+            'Manual.1a2b3c.4d5e6f00.7a8b9c0.req': b'content0;content1;',
             'CheckPt.53db9.7ea48c00.3cca28d.sav': sav_file(other, xbox=True),
             'CheckPt.53db9.7ea48c00.3cca28d.req': b'content0;'})
         saves = {s.key: s for s in GAME.decode_console(console)}
         self.assertEqual(sorted(saves), ['CheckPoint_53db9_7ea48c00_3cca28d', THEIRS])
         self.assertEqual(saves[THEIRS].parts, {'sav': sav_file(raw)})
         self.assertEqual(GAME.encode_console(saves[THEIRS], console), {
-            'Manual.11c607.7ea47400.3375e79.sav': sav_file(raw, xbox=True),
-            'Manual.11c607.7ea47400.3375e79.req': b'content0;content1;'})
+            'Manual.1a2b3c.4d5e6f00.7a8b9c0.sav': sav_file(raw, xbox=True),
+            'Manual.1a2b3c.4d5e6f00.7a8b9c0.req': b'content0;content1;'})
 
     def test_every_save_goes_back_as_a_manual_one(self):
         quick = GAME._save('QuickSave_1_2_3', sav_file(raw_save([1])), PNG, 'here')

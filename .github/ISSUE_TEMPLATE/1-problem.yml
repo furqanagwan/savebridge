@@ -31,5 +31,5 @@ body:
   - type: input
     id: version
     attributes:
-      label: savebridge version
+      label: Savebridge version
       description: Shown under Settings.

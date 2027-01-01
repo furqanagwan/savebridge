@@ -24,14 +24,6 @@ impl Game {
         Self { info, location: None, meta: Meta::default() }
     }
 
-    pub fn cover(&self) -> Option<&str> {
-        self.meta.cover.as_deref().or(self.meta.header.as_deref())
-    }
-
-    pub fn hero(&self) -> Option<&str> {
-        self.meta.hero.as_deref().or(self.meta.header.as_deref())
-    }
-
     /// Developer, publisher, year and reviews in one line.
     pub fn credits(&self) -> String {
         let meta = &self.meta;
@@ -132,8 +124,8 @@ impl Library {
         let locations = cx.background_spawn(async { cli::json::<Vec<Location>, _>(&["locate"]) });
         let mut games: Vec<GameInfo> = cx.background_spawn(async { cli::json(&["games"]) }).await?;
         games.sort_by_key(|game| game.name.to_lowercase());
-        let apps: Vec<u64> = games.iter().filter_map(|game| game.steam_app_id).collect();
-        let details = cx.background_spawn(async move { metadata::get(&apps, refresh) });
+        let wanted = games.clone();
+        let details = cx.background_spawn(async move { metadata::get(&wanted, refresh) });
         this.update(cx, |this, cx| {
             // Keep what is already known, so that a refresh doesn't blank the page.
             let known = std::mem::take(&mut this.games);
@@ -161,7 +153,7 @@ impl Library {
             let mut cx = cx.clone();
             this.update(&mut cx, |this, cx| {
                 for game in Rc::make_mut(&mut this.games) {
-                    if let Some(meta) = game.info.steam_app_id.and_then(|app| found.remove(&app)) {
+                    if let Some(meta) = found.remove(&game.info.id) {
                         game.meta = meta;
                     }
                 }

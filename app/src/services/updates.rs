@@ -6,8 +6,7 @@ use serde_json::Value;
 
 use super::http;
 
-pub const DOWNLOAD: &str = "https://github.com/furqanagwan/savebridge/releases/latest";
-const LATEST: &str = "https://api.github.com/repos/furqanagwan/savebridge/releases/latest";
+pub const DOWNLOAD: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
 
 /// The version of a newer release, if there is one.
 #[derive(Default)]
@@ -17,9 +16,10 @@ impl Global for Update {}
 
 pub fn check(cx: &mut App) {
     cx.set_global(Update::default());
+    let latest = DOWNLOAD.replacen("github.com", "api.github.com/repos", 1);
     cx.spawn(async move |cx| {
         // Offline or refused: the next start asks again.
-        let answer = cx.background_spawn(async { http::get_bytes(LATEST) }).await;
+        let answer = cx.background_spawn(async move { http::get_bytes(&latest) }).await;
         let found = answer.ok().and_then(|text| newer(&text, env!("CARGO_PKG_VERSION")));
         if found.is_some() {
             cx.update(|cx| cx.set_global(Update(found.map(Into::into))));

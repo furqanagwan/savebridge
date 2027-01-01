@@ -66,6 +66,7 @@ class DarksidersGenesis(Game):
     name = 'Darksiders Genesis'
     steam_app_id = 710920
     xbox_package_prefix = 'NordicGames.60987E91223DD_'
+    store_id = '9NJ5X04M30HN'
     process_prefixes = ('darksidersgenesis', 'darksiders genesis', 'projectmayhem')
     xbox_uses_wgs = False
     steam_per_account = False

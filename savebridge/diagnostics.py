@@ -214,7 +214,7 @@ def inspect_saves(paths: list[Path], game: Game | None = None) -> dict:
 def inspection_text(report: dict) -> str:
     lines = [report['privacy'], f"Examined {report['inputs_examined']} input files."]
     for export in report['playstation']:
-        lines.append(f"{export['console']} export of {export['game'] or 'a game savebridge does not convert yet'} "
+        lines.append(f"{export['console']} export of {export['game'] or 'a game Savebridge does not convert yet'} "
                      f"({export['title_id']}), console saves: {export['saves']}")
     if report['encrypted']:
         lines.append('Encrypted PlayStation saves. Export them decrypted with a save tool on the console.')

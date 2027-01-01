@@ -30,6 +30,7 @@ class BeastOfReincarnation(UnrealFilesGame):
     verified = ('steam-to-xbox',)
     steam_app_id = 2001760
     xbox_package_prefix = 'Fictions.ProjectAibou_'
+    store_id = '9NXWSWBM4H6T'
     process_prefixes = ('beastofreincarnation',)
     steam_per_account = False
     steam_subdir = 'BeastOfReincarnation/Saved/SaveGames'

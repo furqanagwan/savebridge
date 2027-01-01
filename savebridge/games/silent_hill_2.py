@@ -31,6 +31,7 @@ class SilentHill2(UnrealFilesGame):
     verified = ('steam-to-xbox',)
     steam_app_id = 2124490
     xbox_package_prefix = 'KonamiDigitalEntertainmen.SILENTHILL2_'
+    store_id = '9PNVDQKPJRQV'
     process_prefixes = ('silenthill2', 'shproto')
     steam_subdir = 'SilentHill2/Saved/SaveGames'
     files = tuple(SaveFile(f'SaveGameData_{n}', (SAVE_CLASS,)) for n in range(SLOTS)) + (

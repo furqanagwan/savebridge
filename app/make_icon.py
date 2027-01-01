@@ -1,60 +1,65 @@
-"""Draws assets/savebridge.ico: a green rounded square with a white two-way arrow (no image libraries)."""
+"""Draws the app's icon into assets/: a flat green disc with an S cut out whose ends are the
+two arrows of a transfer. Standard library only; run it again after changing a number."""
+import math
 import struct
 import zlib
 from pathlib import Path
 
-GREEN, WHITE = (16, 124, 16), (255, 255, 255)
+GREEN = (10, 178, 0)
+SIZES = (16, 20, 24, 32, 40, 48, 64, 256)
 
 
-def inside_arrow(x, y):
-    # unit coordinates 0..1: upper arrow pointing right, lower arrow pointing left
-    def arrow(y0, right):
-        if abs(y - y0) < 0.055 and 0.24 <= x <= 0.70 if right else abs(y - y0) < 0.055 and 0.30 <= x <= 0.76:
+def in_triangle(x, y, a, b, c):
+    sides = [(q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]) for p, q in ((a, b), (b, c), (c, a))]
+    return all(s >= 0 for s in sides) or all(s <= 0 for s in sides)
+
+
+def in_symbol(x, y, half_width, head):
+    """The S, in a disc of radius 1 around the origin. Its lower half is its upper half, turned."""
+    bend, bar_end, tip = 0.29, 0.26, 0.64
+    for turn in (1, -1):
+        u, v = x * turn, y * turn
+        bar = 0 <= u <= bar_end and abs(v + 2 * bend) <= half_width
+        bow = u <= 0 and abs(math.hypot(u, v + bend) - bend) <= half_width
+        if bar or bow or in_triangle(u, v, (bar_end, -2 * bend - head), (tip, -2 * bend), (bar_end, -2 * bend + head)):
             return True
-        tip = 0.80 if right else 0.20
-        base = 0.62 if right else 0.38
-        d = (tip - x) / (tip - base) if right else (x - tip) / (base - tip)
-        return 0 <= d <= 1 and abs(y - y0) <= 0.16 * d
-    return arrow(0.36, True) or arrow(0.64, False)
+    return False
 
 
-def pixel(x, y, n):
-    u, v = (x + 0.5) / n, (y + 0.5) / n
-    r = 0.2  # corner radius
-    cx, cy = min(max(u, r), 1 - r), min(max(v, r), 1 - r)
-    if (u - cx) ** 2 + (v - cy) ** 2 > r * r:
-        return (0, 0, 0, 0)
-    return (*WHITE, 255) if inside_arrow(u, v) else (*GREEN, 255)
-
-
-def png(n, ss=4):
+def png(size):
+    # Small icons get a heavier symbol, so that it stays readable.
+    half_width, head = (0.155, 0.30) if size <= 24 else (0.13, 0.28)
+    samples = 8 if size < 100 else 4
+    steps = [(i + 0.5) / (size * samples) * 2 - 1 for i in range(size * samples)]
     rows = []
-    for y in range(n):
+    for top in range(0, len(steps), samples):
         row = bytearray([0])
-        for x in range(n):
-            acc = [0, 0, 0, 0]
-            for sy in range(ss):
-                for sx in range(ss):
-                    p = pixel(x * ss + sx, y * ss + sy, n * ss)
-                    for i in range(4):
-                        acc[i] += p[i]
-            row += bytes(a // (ss * ss) for a in acc)
+        for left in range(0, len(steps), samples):
+            hits = sum(x * x + y * y <= 1 and not in_symbol(x, y, half_width, head)
+                       for y in steps[top:top + samples] for x in steps[left:left + samples])
+            row += bytes((*GREEN, round(255 * hits / samples ** 2)))
         rows.append(bytes(row))
-    def chunk(t, d):
-        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
-    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', n, n, 8, 6, 0, 0, 0))
-            + chunk(b'IDAT', zlib.compress(b''.join(rows), 9)) + chunk(b'IEND', b''))
+
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+
+    header = struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(b''.join(rows), 9))
+            + chunk(b'IEND', b''))
 
 
-sizes = [16, 24, 32, 48, 64, 256]
-images = [png(n) for n in sizes]
-out = struct.pack('<HHH', 0, 1, len(sizes))
-offset = 6 + 16 * len(sizes)
-for n, img in zip(sizes, images):
-    out += struct.pack('<BBBBHHII', n % 256, n % 256, 0, 0, 1, 32, len(img), offset)
-    offset += len(img)
-out += b''.join(images)
-assets = Path(__file__).with_name('assets')
-(assets / 'savebridge.ico').write_bytes(out)
-(assets / 'savebridge.png').write_bytes(images[-1])
-print('icon written')
+def ico(images):
+    out = struct.pack('<HHH', 0, 1, len(images))
+    offset = 6 + 16 * len(images)
+    for size, data in images:
+        out += struct.pack('<BBBBHHII', size % 256, size % 256, 0, 0, 1, 32, len(data), offset)
+        offset += len(data)
+    return out + b''.join(data for _, data in images)
+
+
+if __name__ == '__main__':
+    assets = Path(__file__).with_name('assets')
+    drawn = [(size, png(size)) for size in SIZES]
+    (assets / 'savebridge.ico').write_bytes(ico(drawn))
+    (assets / 'savebridge.png').write_bytes(drawn[-1][1])
+    print('icon written')

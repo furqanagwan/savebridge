@@ -64,6 +64,7 @@ class Game(ABC):
     name: str = ''
     steam_app_id: int | None = None
     xbox_package_prefix: str = ''       # e.g. 'KonamiDigitalEntertainmen.RG5_'
+    store_id: str = ''                  # in the Microsoft Store, e.g. '9PJLN214RTKQ'
     process_prefixes: tuple[str, ...] = ()
     xbox_uses_wgs: bool = True          # False: the Xbox build writes plain files
     steam_per_account: bool = True      # False: one save folder per PC, not per SteamID
@@ -178,6 +179,10 @@ class Game(ABC):
     def pick_files(self, save: Save, spec: str) -> Save:
         """Keep only some of a save's files (--files). Games with many files per save override."""
         raise SaveError(f'{self.name} does not support --files')
+
+    def for_sharing(self, save: Save) -> Save:
+        """``save`` in the form that takes the least to read. Default: as it is."""
+        return save
 
     def remap(self, save: Save, new_key: str) -> Save:
         """Move a save to a different logical slot."""

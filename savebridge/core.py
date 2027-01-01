@@ -184,7 +184,7 @@ def resolve_xbox(game: Game, wanted: str | None) -> Account:
     if not game.xbox_uses_wgs:
         return LocalAccount()
     if not game.xbox_package_prefix:
-        raise SaveError(f'{game.name} has no Xbox PC version in savebridge')
+        raise SaveError(f'{game.name} has no Xbox PC version in Savebridge')
     cands = xbox_accounts(game.xbox_package_prefix)
     if wanted:
         xuid = parse_xuid(wanted)
@@ -277,9 +277,9 @@ def scan(game: Game, paths: list[Path], strict: bool = True) -> ReadResult:
     from . import package
     packages = [p for p in paths if p.exists() and package.is_package(p)]
     if packages:
-        # A savebridge package already holds the platform-neutral saves.
+        # A Savebridge package already holds the platform-neutral saves.
         if len(paths) > 1:
-            raise SaveError('import one savebridge package at a time')
+            raise SaveError('import one Savebridge package at a time')
         return package.saves_of(game, packages[0])[1]
     on_console = consoles.find(paths)
     if on_console:
@@ -340,7 +340,7 @@ class Backup:
 
 
 def backups(game_id: str | None = None) -> list[Backup]:
-    """Backups savebridge made before each write, newest first."""
+    """Backups Savebridge made before each write, newest first."""
     root = long_path(platforms.BACKUP_ROOT)
     out = []
     for d in sorted(root.iterdir()) if root.is_dir() else []:

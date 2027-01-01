@@ -48,6 +48,18 @@ class FormatTest(unittest.TestCase):
         self.assertTrue(after[0][0].startswith(b'\xcc\x06'))
         self.assertLess(len(converted), len(encode_checkpoint(raw)))
 
+    def test_shared_without_compression(self):
+        raw = decode_checkpoint(checkpoint())
+        packed = _pack_chunks([(b'compressed-' + bytes([i // 131072]), len(raw[i:i + 131072]))
+                               for i in range(0, len(raw), 131072)])
+        pieces = {c: raw[i * 131072:(i + 1) * 131072] for i, (c, _) in enumerate(checkpoint_chunks(packed))}
+        with mock.patch('savebridge.games.halo_campaign_evolved._decode_compressed_chunk',
+                        side_effect=lambda c, n, helper: pieces[c]):
+            shared = GAME.for_sharing(Save('CoreSave_0', {'Data': packed}))
+        # From here on, nobody needs the decoder.
+        self.assertEqual(decode_checkpoint(shared.parts['Data']), raw)
+        self.assertIn(b'opaque game state', shared.parts['Data'])
+
     def test_rebinding_handles_id_crossing_chunk_boundary(self):
         raw = decode_checkpoint(checkpoint())
         tag_end = raw.find(MAPPING_TAG) + len(MAPPING_TAG) + 8

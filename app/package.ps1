@@ -1,8 +1,8 @@
 <#
-Builds a release of savebridge: dist\savebridge-<version>-windows-x64.zip
+Builds a release of Savebridge: dist\Savebridge-<version>-windows-x64.zip
 
 It holds everything a user needs: the app, the converter, and the Python that runs
-it (the official embeddable build). To use it, unzip it and start savebridge.exe.
+it (the official embeddable build). To use it, unzip it and start Savebridge.exe.
 
 Needs Rust and Visual Studio's C++ tools. Capcom saves from another account also
 need the helper that native\build.cmd builds; without it the script says so.
@@ -21,7 +21,7 @@ $pythonHash = '516a66eb4ac3e0ae7d3ec16ae637f7857b4e7e50bfd7655a66a3c483cfbc8c47'
 $app = $PSScriptRoot
 $root = Split-Path $app
 $dist = Join-Path $root 'dist'
-$out = Join-Path $dist 'savebridge'
+$out = Join-Path $dist 'Savebridge'
 $converter = Join-Path $out 'converter'
 
 function Assert-Success([string] $what) { if ($LASTEXITCODE) { throw "$what failed ($LASTEXITCODE)" } }
@@ -34,7 +34,7 @@ $version = [regex]::Match((Get-Content "$app\Cargo.toml" -Raw), '(?m)^version = 
 
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item $converter -ItemType Directory -Force | Out-Null
-Copy-Item "$app\target\release\savebridge.exe", "$root\LICENSE", "$root\THIRD_PARTY_NOTICES.md" $out
+Copy-Item "$app\target\release\Savebridge.exe", "$root\LICENSE", "$root\THIRD_PARTY_NOTICES.md" $out
 if ((& rustc -vV) -match '^host: .*-gnu') {
     # Rust's usual MSVC build has the WebView2 loader inside the app. This one needs it next to it.
     Get-ChildItem "$app\target\release\build" -Recurse -Filter WebView2Loader.dll |
@@ -73,7 +73,7 @@ Assert-Success 'compileall'
 $games = & "$converter\python.exe" -X utf8 -m savebridge games --json | ConvertFrom-Json
 Assert-Success 'The packaged converter'
 
-$release = Join-Path $dist "savebridge-$version-windows-x64.zip"
+$release = Join-Path $dist "Savebridge-$version-windows-x64.zip"
 if (Test-Path $release) { Remove-Item $release }
 Compress-Archive $out $release
 "{0} ({1:n1} MB), {2} games" -f $release, ((Get-Item $release).Length / 1MB), $games.Count

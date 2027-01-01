@@ -1,25 +1,25 @@
 //! The signed-in Xbox user, their games and their achievements. Read only.
 
 use gpui::{
-    App, AppContext, ClickEvent, Context, Div, Entity, IntoElement, ObjectFit, ParentElement, Pixels, Role, SharedString,
-    Styled, Window, div, prelude::*, px, rgb, size,
+    App, AppContext, ClickEvent, Context, Div, Entity, IntoElement, ParentElement, Role, SharedString, Styled, Window, div,
+    prelude::*, px, rgb, size,
 };
 
-use super::{Loaded, Page, empty, frame};
+use super::{Loaded, Page, empty, frame, games::square};
 use crate::{
     controls::{
-        Button, Expander, Notice, NoticeBar, Scroller, TextInput, art, busy, caption, focus_target, heading, icon, progress, soft,
-        strong, subheading,
+        Button, Expander, Notice, NoticeBar, Scroller, TextInput, art, body, busy, caption, focus_target, heading, icon,
+        placeholder_rows, progress, soft, strong, subheading,
     },
     services::xbox_live::{Achievement, Title, XboxLive},
-    shell::page_left,
+    shell::{page_left, page_margin},
     theme::{self, icon},
 };
 
 pub const ABOUT_ACHIEVEMENTS: &str = "Title-managed achievements are awarded by the game itself. Many games check them \
 again when a save loads, so some can unlock after you copy or import one.\n\nEvent-based achievements are counted by \
 Xbox Live while you play, so a save can't carry them: you have to play those parts again. Halo: The Master Chief \
-Collection and Forza Horizon 3 work this way.\n\nsavebridge only reads your achievements. It never changes them.";
+Collection and Forza Horizon 3 work this way.\n\nSavebridge only reads your achievements. It never changes them.";
 
 pub struct ProfilePage {
     xbox: Entity<XboxLive>,
@@ -114,7 +114,7 @@ impl ProfilePage {
             .size(side)
             .rounded_full()
             .bg(rgb(theme::CONTROL))
-            .map(|avatar| match art(picture, size(side, side), ObjectFit::Cover) {
+            .map(|avatar| match art(picture, size(side, side)) {
                 Some(art) => avatar.child(art.rounded_full()),
                 None => avatar.child(icon(icon::CONTACT).text_size(px(28.)).line_height(px(32.))),
             });
@@ -132,7 +132,7 @@ impl ProfilePage {
             .items_center()
             .gap_5()
             .child(avatar)
-            .child(div().flex().flex_col().flex_1().min_w_0().child(heading(name)).child(soft(text)))
+            .child(div().flex().flex_col().flex_1().min_w_0().child(heading(name)).child(body(text)))
             .when(signing_in, |header| header.child(busy("Signing in…")))
             .child(button)
     }
@@ -143,14 +143,14 @@ impl ProfilePage {
             .child(self.header(cx))
             .children(error.map(|error| NoticeBar::new("sign-in error", Notice::error("Xbox sign-in", error))))
             .child(
-                div().flex().flex_col().gap_4().max_w(px(760.)).child(soft(
-                    "Signing in uses Microsoft's own page. savebridge then reads your gamertag, your games and your \
+                div().flex().flex_col().gap_4().max_w(px(760.)).child(body(
+                    "Signing in uses Microsoft's own page. Savebridge then reads your gamertag, your games and your \
                      achievements, and nothing else. This Windows user stays signed in; signing out forgets it. You \
                      don't need it to copy saves.",
                 )),
             )
             .child(div().max_w(px(760.)).child(Expander::new("Achievements and copied saves", soft(ABOUT_ACHIEVEMENTS))));
-        frame(&self.page, content, cx)
+        frame(&self.page, px(80.), content, cx)
     }
 
     fn signed_in(&self, error: Option<SharedString>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -172,7 +172,7 @@ impl ProfilePage {
                 (None, Some(error)) => {
                     column.child(NoticeBar::new("games error", Notice::error("Couldn't load your games", error)))
                 }
-                (None, None) => column.child(busy("Loading your games…")),
+                (None, None) => column.child(placeholder_rows(6, px(72.))),
                 _ if found.is_empty() => column.child(empty("No game with that name.")),
                 _ => column.child(self.title_list(found, cx)),
             });
@@ -194,7 +194,7 @@ impl ProfilePage {
                     .flex_col()
                     .gap_1()
                     .child(subheading(chosen.map_or("Pick a game".into(), |title| title.name.clone())))
-                    .child(soft(summary)),
+                    .child(body(summary)),
             )
             .map(|column| match (&self.achievements.value, &self.achievements.error) {
                 (_, Some(error)) => column.child(NoticeBar::new(
@@ -203,14 +203,14 @@ impl ProfilePage {
                 )),
                 (Some(list), _) if list.is_empty() => column.child(empty("This game has no achievements.")),
                 (Some(_), _) => column.child(self.achievement_list(cx)),
-                _ if self.achievements.busy() => column.child(busy("Loading achievements…")),
+                _ if self.achievements.busy() => column.child(placeholder_rows(5, px(88.))),
                 _ => column,
             });
         div()
             .size_full()
-            .pt(theme::TITLE_BAR + px(16.))
+            .pt(px(80.))
             .pl(page_left(cx))
-            .pr(theme::PAGE_RIGHT)
+            .pr(page_margin(cx))
             .flex()
             .flex_col()
             .gap_6()
@@ -313,15 +313,6 @@ pub fn achievement_row(index: usize, achievement: &Achievement, window: &mut Win
         )
         .when(achievement.gamerscore > 0, |row| row.child(strong(format!("{} G", achievement.gamerscore)).flex_none()));
     div().w_full().pb_2().pr_4().child(focus_target(entry, ("achievement", index), window, cx))
-}
-
-fn square(url: Option<&str>, side: Pixels) -> Div {
-    div()
-        .flex_none()
-        .size(side)
-        .rounded(px(6.))
-        .bg(rgb(theme::TILE))
-        .children(art(url, size(side, side), ObjectFit::Cover).map(|art| art.rounded(px(6.))))
 }
 
 /// Which achievements an imported save can still unlock.

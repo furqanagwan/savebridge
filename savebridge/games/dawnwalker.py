@@ -60,6 +60,7 @@ class Dawnwalker(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 3751260
     xbox_package_prefix = 'NAMCOBANDAIGamesInc.TheBloodofDawnwalker_'
+    store_id = '9MVWT39J9R2C'
     process_prefixes = ('dawnwalker',)
     steam_per_account = False
 

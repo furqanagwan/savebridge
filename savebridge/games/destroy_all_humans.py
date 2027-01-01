@@ -98,6 +98,7 @@ class DestroyAllHumans(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 803330
     xbox_package_prefix = 'NordicGames.DestroyAllHumans_'
+    store_id = '9N7L81J5XW7T'
     process_prefixes = ('dh-win64',)
     xbox_uses_wgs = False
     steam_per_account = False

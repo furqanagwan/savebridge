@@ -45,6 +45,7 @@ class Ghosts(Game):
     note = 'campaign progress; mission select only partly (Rorke Files not unlocked)'
     steam_app_id = 209160
     xbox_package_prefix = '38985CA0.CallofDutyGhostsPCMS_'
+    store_id = '9PJH49B6K7DD'
     process_prefixes = ('iw6sp', 'iw6mp', 'ghosts')
     steam_per_account = False
     xbox_keep_other_blobs = True

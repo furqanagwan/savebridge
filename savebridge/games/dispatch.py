@@ -25,6 +25,7 @@ class Dispatch(UnrealFilesGame):
     verified = ('steam-to-xbox',)
     steam_app_id = 2592160
     xbox_package_prefix = 'AdHocStudio.DispatchSeason1_'
+    store_id = '9NDJSV855T3P'
     process_prefixes = ('dispatch',)
     steam_per_account = False
     steam_subdir = 'Dispatch/Saved/SaveGames'

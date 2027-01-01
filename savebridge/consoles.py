@@ -1,7 +1,7 @@
 """PlayStation saves: reading decrypted exports, and putting saves back into one.
 
 On the console every save is encrypted for its owner. A save tool on the console opens
-it and closes it again; savebridge only sees what is inside. The tools lay out their
+it and closes it again; Savebridge only sees what is inside. The tools lay out their
 exports differently, but each save in them is a folder with the game's files and the
 console's own description of the save:
 
@@ -237,18 +237,18 @@ def _decode(game: Game, console: ConsoleSave) -> list[Save]:
     try:
         return game.decode_console(console)
     except (struct.error, LookupError, ValueError, OverflowError):
-        raise SaveError(f'{console.name}: damaged, or a kind of save savebridge doesn\'t know') from None
+        raise SaveError(f'{console.name}: damaged, or a kind of save Savebridge doesn\'t know') from None
 
 
 def _of(game: Game, found: list[ConsoleSave]) -> list[ConsoleSave]:
     """The saves of ``game`` in an export, all from one version and one player."""
     has = '\n  '.join(sorted({c.label() for c in found}))
     if not game.playstation:
-        raise SaveError(f'savebridge can\'t convert PlayStation saves of {game.name} yet: it needs a real one to '
+        raise SaveError(f'Savebridge can\'t convert PlayStation saves of {game.name} yet: it needs a real one to '
                         f'learn the layout from. Open an issue to help add it. This export has:\n  {has}')
     mine = [c for c in found if c.title_id in game.playstation]
     if not mine:
-        # Perhaps from a region that savebridge doesn't know. Then the files have to say what they are.
+        # Perhaps from a region that Savebridge doesn't know. Then the files have to say what they are.
         known = {title_id for g in GAMES.values() for title_id in g.playstation}
         for console in found:
             try:
@@ -332,7 +332,7 @@ class Export:
         if self.game.console_shared and self.homes:
             return next(iter(self.homes.values()))
         have = ', '.join(sorted(self.homes, key=self.game.key_order)) or 'nothing'
-        raise SaveError(f'your {self} export has no {save.key} (it has: {have}). savebridge can only fill a save that '
+        raise SaveError(f'your {self} export has no {save.key} (it has: {have}). Savebridge can only fill a save that '
                         f'the console made, so save there once and export it again, or use a slot map to put this '
                         f'save into one that is there.')
 

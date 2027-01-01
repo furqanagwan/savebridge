@@ -44,6 +44,7 @@ class CrimsonDesert(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 3321460
     xbox_package_prefix = 'PearlAbyss.CrimsonDesert_'
+    store_id = '9NG592G0W474'
     process_prefixes = ('crimsondesert',)
 
     def key_order(self, key: str) -> tuple:

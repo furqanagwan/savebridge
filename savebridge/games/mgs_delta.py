@@ -123,6 +123,7 @@ class MgsDelta(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 2417610
     xbox_package_prefix = 'KonamiDigitalEntertainmen.RG5_'
+    store_id = '9PJLN214RTKQ'
     process_prefixes = ('mgsdelta',)
 
     def key_order(self, key: str) -> tuple:

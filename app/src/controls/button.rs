@@ -47,8 +47,10 @@ pub struct Button {
     /// What a screen reader says, and the tooltip of a button without a label.
     name: Option<SharedString>,
     icon: Option<char>,
+    icon_size: f32,
     trailing: Option<char>,
     kind: Kind,
+    soft: bool,
     height: f32,
     round: bool,
     disabled: bool,
@@ -63,8 +65,10 @@ impl Button {
             label: None,
             name: None,
             icon: None,
+            icon_size: 16.,
             trailing: None,
             kind: Kind::Normal,
+            soft: false,
             height: 40.,
             round: false,
             disabled: false,
@@ -106,13 +110,28 @@ impl Button {
         self
     }
 
-    pub fn large(mut self) -> Self {
-        self.height = 56.;
+    /// Quiet, and grey until then.
+    pub fn soft(mut self) -> Self {
+        self.soft = true;
+        self.quiet()
+    }
+
+    pub fn icon_size(mut self, size: f32) -> Self {
+        self.icon_size = size;
         self
     }
 
-    pub fn small(mut self) -> Self {
-        self.height = 28.;
+    /// For the top of a game's page.
+    pub fn large(self) -> Self {
+        self.height(56.)
+    }
+
+    pub fn small(self) -> Self {
+        self.height(32.)
+    }
+
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = height;
         self
     }
 
@@ -162,21 +181,29 @@ impl RenderOnce for Button {
             .justify_center()
             .gap_2()
             .h(px(self.height))
-            .map(|button| if icon_only { button.w(px(self.height)) } else { button.px_5() })
+            .map(|button| match (icon_only, self.kind) {
+                (true, _) => button.w(px(self.height)),
+                // The main action is a little wider than the others.
+                (false, Kind::Primary) => button.px(px(if self.height > 40. { 28. } else { 16. })).min_w(px(120.)),
+                (false, _) => button.px(px(if self.height < 40. { 12. } else { 16. })),
+            })
             .map(|button| if self.round { button.rounded_full() } else { button.rounded(theme::RADIUS) })
             .bg(fill)
             .border_1()
             .border_color(border)
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::BOLD)
             .whitespace_nowrap();
+        if self.soft {
+            button = button.text_color(rgb(theme::TEXT_SOFT));
+        }
         if let Some(glyph) = self.icon {
-            button = button.child(icon(glyph));
+            button = button.child(icon(glyph).text_size(px(self.icon_size)).line_height(px(self.icon_size + 4.)));
         }
         if let Some(label) = self.label {
             button = button.child(label);
         }
         if let Some(glyph) = self.trailing {
-            button = button.child(icon(glyph).text_size(px(12.)));
+            button = button.child(icon(glyph));
         }
         if icon_only {
             button = button.tooltip(tip(name));
@@ -184,7 +211,10 @@ impl RenderOnce for Button {
         if self.disabled {
             return button.opacity(0.4).into_any_element();
         }
-        button = button.cursor_pointer().hover(|style| style.bg(hover)).active(|style| style.bg(pressed));
+        button = button
+            .cursor_pointer()
+            .hover(|style| style.bg(hover))
+            .active(|style| style.bg(pressed).text_color(theme::white(0.6)));
         if let Some(on_click) = self.on_click {
             button = button.on_click(on_click);
         }

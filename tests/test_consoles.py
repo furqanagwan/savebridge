@@ -194,7 +194,7 @@ class ScanTest(Files):
         report = inspect_saves([path])
         text = inspection_text(report)
         self.assertIn('PlayStation 5 export of Kingdom Come: Deliverance II (PPSA21704), console saves: 1', text)
-        self.assertIn('a game savebridge does not convert yet (PPSA00001)', text)
+        self.assertIn('a game Savebridge does not convert yet (PPSA00001)', text)
         self.assertEqual([(g['id'], [s['key'] for s in g['saves']]) for g in report['games']], [('kcd2', ['playline0'])])
         for secret in ('1a2b3c4d', ACCOUNT.hex(), 'secret-name', 'Chapter 1'):
             self.assertNotIn(secret, text + json.dumps(report))

@@ -2,21 +2,22 @@
 
 use gpui::{
     AnyElement, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, ParentElement, Role, SharedString, Styled, Window, div,
-    img, prelude::*, px, rgb,
+    prelude::*, px, rgb,
 };
 
-use super::{Page, frame};
+use super::Page;
 use crate::{
     controls::{
-        Button, Expander, Notice, NoticeBar, Scroller, Severity, Switch, caption, focus_target, heading, icon, label,
-        panel, row, soft, strong, subheading,
+        Button, Expander, Notice, NoticeBar, Scroller, Severity, Switch, body, caption, focus_target, icon, label, row,
+        soft, strong, subheading, title,
     },
-    gamepad,
+    gamepad, logo, motion,
     services::{cli, desktop, library::Library, metadata, settings, settings::Settings, updates::{self, Update}},
+    shell,
     theme::{self, icon},
 };
 
-const PROJECT: &str = "https://github.com/furqanagwan/savebridge";
+const PROJECT: &str = env!("CARGO_PKG_REPOSITORY");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Category {
@@ -59,7 +60,7 @@ impl SettingsPage {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let library = Library::shared(cx);
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
-        cx.observe_global::<gamepad::Connected>(|_, cx| cx.notify()).detach();
+        cx.observe_global::<gamepad::Pads>(|_, cx| cx.notify()).detach();
         cx.observe_global::<Update>(|_, cx| cx.notify()).detach();
         Self { library, category: Category::Controller, result: None, scroller: Scroller::new(cx) }
     }
@@ -85,9 +86,12 @@ impl SettingsPage {
             .flex()
             .flex_col()
             .flex_none()
-            .gap_1()
+            .gap_2()
             .w(px(272.))
-            .p_3();
+            .h_full()
+            .p_4()
+            .bg(theme::white(0.02))
+            .child(div().px_3().pt_2().pb_4().child(title("Settings".into(), 1).text_size(px(26.)).line_height(px(34.))));
         for category in Category::ALL {
             let selected = category == self.category;
             let name = category.name();
@@ -98,21 +102,23 @@ impl SettingsPage {
                 .aria_selected(selected)
                 .flex()
                 .items_center()
-                .gap_4()
-                .h(px(48.))
-                .px_4()
+                .gap_3()
+                .h(px(40.))
+                .px_3()
                 .rounded(theme::RADIUS)
                 .cursor_pointer()
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(16.))
+                .line_height(px(24.))
                 .map(|item| match selected {
-                    true => item.bg(rgb(theme::SELECTED)),
-                    false => item.hover(|style| style.bg(theme::white(0.04))),
+                    true => item.bg(theme::white(0.08)).font_weight(FontWeight::SEMIBOLD),
+                    false => item.text_color(rgb(theme::TEXT_SOFT)).hover(|style| style.bg(theme::white(0.04))),
                 })
                 .child(icon(category.icon()))
                 .child(name)
                 .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| {
                     page.category = category;
                     page.result = None;
+                    page.scroller.to_top();
                     cx.notify();
                 }));
             list = list.child(focus_target(item, name, window, cx));
@@ -121,8 +127,8 @@ impl SettingsPage {
     }
 
     fn controller(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let status = match cx.global::<gamepad::Connected>().0 {
-            true => "A controller is connected.",
+        let status = match cx.global::<gamepad::Pads>().connected {
+            true => "While you use a controller. One is connected.",
             false => "No controller connected. Xbox controllers work directly, others through Steam Input.",
         };
         let hints = Switch::new(
@@ -152,7 +158,7 @@ impl SettingsPage {
         });
         vec![
             setting(icon::GAME, "Show button hints", status).child(hints).into_any_element(),
-            Expander::new("Controller buttons", div().flex().flex_col().gap_2().children(guide)).into_any_element(),
+            Expander::new("Controller buttons", div().flex().flex_col().gap_2().children(guide)).on_panel().into_any_element(),
         ]
     }
 
@@ -166,7 +172,7 @@ impl SettingsPage {
             .label("Clear")
             .disabled(loading)
             .on_click(cx.listener(|page, _, _, cx| page.load_game_info(true, cx)));
-        let text = "From Steam's public store. The copy on this PC is used for a week, and without a connection.";
+        let text = "From the public stores of Microsoft and Steam. The copy on this PC is used for a week, and offline.";
         vec![
             setting(icon::PICTURE, "Covers, artwork and descriptions", text)
                 .child(refresh)
@@ -191,19 +197,19 @@ impl SettingsPage {
         ]
     }
 
-    fn about(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let title = div()
+    fn about(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let name = div()
             .flex()
             .items_center()
             .gap_5()
-            .py_2()
-            .child(img(crate::icon_image()).size(px(64.)))
+            .pb_4()
+            .child(logo::green(px(64.), window))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .child(subheading("savebridge"))
-                    .child(soft(concat!("Version ", env!("CARGO_PKG_VERSION")))),
+                    .child(title("Savebridge".into(), 3).text_size(px(20.)).line_height(px(28.)))
+                    .child(caption(concat!("Version ", env!("CARGO_PKG_VERSION")))),
             )
             .children(cx.global::<Update>().0.clone().map(|version| {
                 Button::new("update")
@@ -212,20 +218,20 @@ impl SettingsPage {
                     .on_click(|_, _, cx| cx.open_url(updates::DOWNLOAD))
             }));
         let section = |title: &'static str, text: &'static str| {
-            div().flex().flex_col().gap_1().child(strong(title)).child(soft(text)).into_any_element()
+            div().flex().flex_col().gap_1().pt_4().child(strong(title)).child(soft(text)).into_any_element()
         };
         let link = |id: &'static str, name: &'static str, address: String| {
             Button::new(id).label(name).trailing(icon::LINK).on_click(move |_, _, cx| cx.open_url(&address))
         };
         vec![
-            title.into_any_element(),
-            label("Moves game saves between Steam and Xbox PC, in either direction and between accounts.").into_any_element(),
+            name.into_any_element(),
+            body("Moves game saves between Steam, Xbox PC and PlayStation, and between accounts.").pb_2().into_any_element(),
             NoticeBar::new(
                 "disclaimer",
                 Notice::new(
                     Severity::Warning,
                     "Use it at your own risk",
-                    "savebridge is a fan project, not affiliated with Microsoft, Valve, Sony or any game publisher. It \
+                    "Savebridge is a fan project, not affiliated with Microsoft, Valve, Sony or any game publisher. It \
                      backs up everything it changes and checks what it writes, but it does edit save files. Only use \
                      saves you have the right to use, and don't use it to cheat in online modes.",
                 ),
@@ -233,20 +239,21 @@ impl SettingsPage {
             .into_any_element(),
             section(
                 "How it works",
-                "This app is a front end for the savebridge converter, which you can also use from the command line. \
+                "This app is a front end for the Savebridge converter, which you can also use from the command line. \
                  Xbox saves are written as new versions, which upload the next time the game runs online. Capcom games \
                  encrypt saves per account, so the Xbox version must have saved once before you copy a save into it.",
             ),
             section(
                 "Privacy",
-                "Your saves stay on this PC. The app goes online for artwork and descriptions from Steam, for community \
-                 saves and news of updates from GitHub, and for your own Xbox profile if you sign in.",
+                "Your saves stay on this PC. The app goes online for artwork and descriptions from the Microsoft Store \
+                 and Steam, for community saves and news of updates from GitHub, and for your own Xbox profile if you \
+                 sign in.",
             ),
             div()
                 .flex()
                 .flex_wrap()
                 .gap_2()
-                .pt_1()
+                .pt_6()
                 .child(link("source", "Source code", PROJECT.into()))
                 .child(link("report", "Report a problem", format!("{PROJECT}/issues")))
                 .child(link("research", "How saves work", format!("{PROJECT}/blob/main/research.md")))
@@ -258,9 +265,8 @@ impl SettingsPage {
 
 /// A setting with its icon, name and explanation. What changes it goes at the end.
 fn setting(glyph: char, name: &'static str, text: impl Into<SharedString>) -> Div {
-    row().child(icon(glyph)).child(
-        div().flex().flex_col().flex_1().min_w_0().child(strong(name)).child(caption(text)),
-    )
+    let name = label(name).text_size(px(16.)).line_height(px(24.));
+    row().bg(rgb(theme::ROW)).child(icon(glyph)).child(div().flex().flex_col().flex_1().min_w_0().child(name).child(caption(text)))
 }
 
 impl Page for SettingsPage {
@@ -273,27 +279,31 @@ impl Render for SettingsPage {
             Category::Controller => self.controller(cx),
             Category::Games => self.games(cx),
             Category::Storage => self.storage(),
-            Category::About => self.about(cx),
+            Category::About => self.about(window, cx),
         };
-        let content = div().gap_6().child(heading("Settings")).child(
-            panel()
-                .flex_row()
-                .min_h(px(520.))
-                .child(self.categories(window, cx))
-                .child(div().w_px().bg(theme::white(0.05)))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_2()
-                        .p_6()
-                        .child(div().pb_3().child(subheading(self.category.name())))
-                        .children(settings)
-                        .children(self.result.clone().map(|notice| NoticeBar::new("settings result", notice))),
-                ),
-        );
-        frame(&self.scroller, content, cx)
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px_8()
+            .pt_6()
+            .pb_8()
+            .child(div().pb_4().child(subheading(self.category.name())))
+            .children(settings)
+            .children(self.result.clone().map(|notice| NoticeBar::new("settings result", notice)));
+        let content = motion::fade_in(content, self.category.name(), motion::PICTURE);
+        let close = Button::new("close settings")
+            .icon(icon::CLOSE)
+            .name("Close")
+            .height(36.)
+            .quiet()
+            .on_click(|_, window, cx| shell::close_settings(window, cx));
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .child(self.categories(window, cx))
+            .child(div().flex_1().min_w_0().h_full().child(self.scroller.show("settings", content)))
+            .child(div().absolute().top_4().right_4().child(close))
     }
 }

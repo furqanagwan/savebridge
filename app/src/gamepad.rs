@@ -1,9 +1,12 @@
 //! Controller support. GPUI doesn't read controllers, so this asks XInput while the
 //! app is in front, and passes the buttons on as the keys that do the same.
 
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
 
-use gpui::{App, Global, Window, px};
+use gpui::{App, Global, Pixels, Point, Window, px};
 use windows::Win32::{
     Foundation::ERROR_SUCCESS,
     UI::Input::XboxController::{
@@ -33,11 +36,32 @@ const SEARCH: Duration = Duration::from_secs(1);
 const FIRST_REPEAT: Duration = Duration::from_millis(400);
 const REPEAT: Duration = Duration::from_millis(110);
 
-/// Whether a controller is connected.
 #[derive(Default)]
-pub struct Connected(pub bool);
+pub struct Pads {
+    pub connected: bool,
+    /// Whether it was the last thing that was used, and not the mouse.
+    pub used: bool,
+    pointer: Cell<Point<Pixels>>,
+}
 
-impl Global for Connected {}
+impl Global for Pads {}
+
+/// The mouse takes over when it really moves, and not when something moves below it.
+pub fn pointer_at(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let pads = cx.global::<Pads>();
+    if pads.pointer.replace(position) != position && pads.used {
+        cx.global_mut::<Pads>().used = false;
+        window.refresh();
+    }
+}
+
+fn press(key: &'static str, window: &mut Window, cx: &mut App) {
+    if !cx.global::<Pads>().used {
+        cx.global_mut::<Pads>().used = true;
+        window.refresh();
+    }
+    focus::press_key(key, window, cx);
+}
 
 #[derive(Default)]
 struct Pad {
@@ -47,7 +71,7 @@ struct Pad {
 }
 
 pub fn start(window: &mut Window, cx: &mut App) {
-    cx.set_global(Connected(false));
+    cx.set_global(Pads::default());
     window
         .spawn(cx, async move |cx| {
             let mut pad = Pad::default();
@@ -66,8 +90,9 @@ impl Pad {
             Some(slot) => read(slot),
             None => (0..4).find_map(|slot| read(slot).inspect(|_| self.slot = Some(slot))),
         };
-        if cx.global::<Connected>().0 != state.is_some() {
-            cx.set_global(Connected(state.is_some()));
+        if cx.global::<Pads>().connected != state.is_some() {
+            let pads = cx.global_mut::<Pads>();
+            (pads.connected, pads.used) = (state.is_some(), false);
             window.refresh();
         }
         let Some(now) = state else {
@@ -81,15 +106,15 @@ impl Pad {
 
         for (button, key) in BUTTONS {
             if now.wButtons.contains(button) && !before.wButtons.contains(button) {
-                focus::press_key(key, window, cx);
+                press(key, window, cx);
             }
         }
         let pulled = |trigger: u8, before: u8| trigger > 120 && before <= 120;
         if pulled(now.bLeftTrigger, before.bLeftTrigger) {
-            focus::press_key("pageup", window, cx);
+            press("pageup", window, cx);
         }
         if pulled(now.bRightTrigger, before.bRightTrigger) {
-            focus::press_key("pagedown", window, cx);
+            press("pagedown", window, cx);
         }
 
         // D-pad or left stick: one step, then more while it is held.
@@ -97,13 +122,13 @@ impl Pad {
         if direction != self::direction(&before) {
             self.repeat_at = direction.map(|_| Instant::now() + FIRST_REPEAT);
             if let Some(key) = direction {
-                focus::press_key(key, window, cx);
+                press(key, window, cx);
             }
         } else if let (Some(key), Some(at)) = (direction, self.repeat_at)
             && Instant::now() >= at
         {
             self.repeat_at = Some(Instant::now() + REPEAT);
-            focus::press_key(key, window, cx);
+            press(key, window, cx);
         }
 
         let stick = now.sThumbRY as f32;

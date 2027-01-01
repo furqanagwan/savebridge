@@ -42,6 +42,7 @@ class Cuphead(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 268910
     xbox_package_prefix = 'StudioMDHR.20872A364DAA1_'
+    store_id = '9NJRX71M5X9P'
     process_prefixes = ('cuphead',)
     steam_per_account = False
     xbox_keep_other_blobs = True

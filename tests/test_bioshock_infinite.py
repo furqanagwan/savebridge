@@ -13,9 +13,9 @@ from savebridge.wgs import WgsStore
 from tests.helpers import empty_wgs
 
 GAME = get_game('infinite')
-MINE = 'CJEGCHR1410084000.bkm'  # CHU_Top, 2026-12-31 11:58:36, counter 136
-CLINIC = 'Clinic_Suchongs-3_2_17_2023_13_39_35'
-STORE = 'DEPT_STOREA_Arrived-2_2_15_2023_22_51_52'
+MINE = '55LUPAR1410043000.bkm'  # CHU_Top, 2020-01-02 03:04:05, counter 100
+CLINIC = 'Clinic_Suchongs-3_3_4_2020_5_6_7'
+STORE = 'DEPT_STOREA_Arrived-2_2_3_2020_4_5_6'
 
 
 def xbox_save(filler: bytes = b'x' * 40) -> bytes:
@@ -48,30 +48,30 @@ class FormatTest(unittest.TestCase):
             bi.check(xbox_save()[:-4])
 
     def test_xbox_names(self):
-        key = 'CHU_Top-0_12_31_2026_11_58_36.bkm'
+        key = 'CHU_Top-0_1_2_2020_3_4_5.bkm'
         self.assertEqual(GAME.xbox_key(MINE), key)
         self.assertEqual(GAME.xbox_container(key, [MINE]), MINE)  # reused
-        self.assertEqual(GAME.xbox_container('DEPT_MAIN_Arrived-2_2_15_2023_21_57_51.bkm', []),
-                         'V2JUNDR1700210000.bkm')
+        self.assertEqual(GAME.xbox_container('DEPT_MAIN_Arrived-2_2_3_2020_4_5_6.bkm', []),
+                         'IN4JSAR1700210000.bkm')
         self.assertIsNone(GAME.xbox_key('ProfileData'))
 
     def test_checkpoint_without_a_steam_name(self):
-        name = 'DD9GCHR1D100B3000.sav'
+        name = 'OIHUPAR1D100I1000.sav'
         key = GAME.xbox_key(name)
-        self.assertEqual(key, 'checkpoint45-0_12_31_2026_10_30_5.sav')
+        self.assertEqual(key, 'checkpoint45-0_1_2_2020_2_3_4.sav')
         self.assertEqual(GAME.xbox_container(key, [name]), name)
         self.assertEqual(GAME.default_keys([key]), [])
         with self.assertRaisesRegex(SaveError, "Steam name isn't known"):
             GAME.write_files('steam', Path('unused'), GAME.decode_xbox(name, {'data': xbox_save()}))
         with self.assertRaisesRegex(SaveError, "Xbox number isn't known"):
-            GAME.xbox_container('TC_Rooftops-0_2_13_2023_17_0_0.sav', [])
+            GAME.xbox_container('TC_Rooftops-0_1_5_2020_6_7_8.sav', [])
 
     def test_table_has_no_duplicates(self):
         self.assertEqual(len(bi.NUMBERS), sum(len(v) for v in bi.CHECKPOINTS.values()))
 
     def test_steam_names_differ_only_in_capitals(self):
-        self.assertEqual(bi.steam_key('EMP-0_2_14_2023_18_55_46_221.bkm'),
-                         bi.steam_key('Emp-0_2_14_2023_18_55_46_221.bkm'))
+        self.assertEqual(bi.steam_key('EMP-0_1_6_2020_7_8_9_10.bkm'),
+                         bi.steam_key('Emp-0_1_6_2020_7_8_9_10.bkm'))
         self.assertIsNone(bi.steam_key('profile.bin'))
 
 
@@ -96,8 +96,8 @@ class EndToEndTest(unittest.TestCase):
             self.addCleanup(p.stop)
         self.dl = self.local / 'dl' / 'SaveData'
         self.dl.mkdir(parents=True)
-        for name in (f'{CLINIC}_450.bkm', f'{STORE}_316.bkm', f'{STORE}_316.sav',
-                     'DLCA_Save-1_2_23_2023_2_19_21_582.sav'):
+        for name in (f'{CLINIC}_20.bkm', f'{STORE}_10.bkm', f'{STORE}_10.sav',
+                     'DLCA_Save-1_3_5_2020_6_7_8_9.sav'):
             (self.dl / name).write_bytes(steam_save(name.encode()))
         (self.dl.parent / 'profile.bin').write_bytes(b'theirs')
 
@@ -117,22 +117,22 @@ class EndToEndTest(unittest.TestCase):
                 self.assertEqual(after.pop(name), blobs)
             keys = {GAME.xbox_key(n): n for n in after}
             self.assertEqual(set(keys), {f'{CLINIC}.bkm', f'{STORE}.bkm', f'{STORE}.sav'})
-            self.assertEqual(after[keys[f'{CLINIC}.bkm']], {'data': xbox_save(f'{CLINIC}_450.bkm'.encode())})
+            self.assertEqual(after[keys[f'{CLINIC}.bkm']], {'data': xbox_save(f'{CLINIC}_20.bkm'.encode())})
             counters = {k: bi.unbase32(n[12:14]) for k, n in keys.items()}
             self.assertEqual(counters[f'{STORE}.bkm'], counters[f'{STORE}.sav'])
             self.assertNotEqual(counters[f'{STORE}.bkm'], counters[f'{CLINIC}.bkm'])
-            self.assertLess(max(counters.values()), 136)
+            self.assertLess(max(counters.values()), 100)
 
     def test_clash_is_imported_only_when_picked(self):
         self.assertEqual(self.run_cli('import', 'bioshock-infinite', str(self.dl), '--to', 'xbox',
-                                      '--only', 'DLCA_Save-1_2_23_2023_2_19_21.sav'), 0)
-        self.assertIn('DLCA_Save-1_2_23_2023_2_19_21.sav', [GAME.xbox_key(n) for n in self.xbox()])
+                                      '--only', 'DLCA_Save-1_3_5_2020_6_7_8.sav'), 0)
+        self.assertIn('DLCA_Save-1_3_5_2020_6_7_8.sav', [GAME.xbox_key(n) for n in self.xbox()])
 
     def test_xbox_to_steam(self):
         self.assertEqual(self.run_cli('convert', 'bioshock-infinite', 'xbox-to-steam'), 0)
         folder = self.steam / 'userdata' / '7' / '8870' / 'remote' / 'SaveData'
         self.assertEqual({f.name: f.read_bytes() for f in folder.iterdir()},
-                         {'CHU_Top-0_12_31_2026_11_58_36_1.bkm': steam_save(b'mine' * 10)})
+                         {'CHU_Top-0_1_2_2020_3_4_5_1.bkm': steam_save(b'mine' * 10)})
 
 
 if __name__ == '__main__':

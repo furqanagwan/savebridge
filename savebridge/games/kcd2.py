@@ -67,7 +67,7 @@ def to_pc(data: bytes) -> bytes:
 
 def to_ps5(data: bytes, name: str) -> bytes:
     if data[-ZEROS - 20:-ZEROS - 16] != TRAILER:
-        raise SaveError(f'{name}: ends in a way savebridge doesn\'t know, so it can\'t go to a PS5')
+        raise SaveError(f'{name}: ends in a way Savebridge doesn\'t know, so it can\'t go to a PS5')
     return data[:-ZEROS - 16] + data[-ZEROS:]
 
 
@@ -77,6 +77,7 @@ class Kcd2(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 1771300
     xbox_package_prefix = 'DeepSilver.77536C3FE941_'
+    store_id = '9N4W31HSMVVD'
     process_prefixes = ('kingdomcome',)
     steam_per_account = False
 

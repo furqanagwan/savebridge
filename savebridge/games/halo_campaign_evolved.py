@@ -164,6 +164,7 @@ class HaloCampaignEvolved(UnrealFilesGame):
     verified = ('steam-to-xbox',)
     steam_app_id = 2806050
     xbox_package_prefix = 'Microsoft.198377053870B_'
+    store_id = '9N683TDT5M7R'
     process_prefixes = ('halocampaignevolved', 'meteorite')
     steam_per_account = False
     steam_subdir = 'Meteorite/Saved/SaveGames'
@@ -225,6 +226,12 @@ class HaloCampaignEvolved(UnrealFilesGame):
             raise SaveError('save once in the Xbox profile first: Halo needs an existing '
                             'checkpoint to learn its player mapping')
         return save
+
+    def for_sharing(self, save: Save) -> Save:
+        # Without Oodle's compression nobody needs its decoder, and a virus scanner sees everything.
+        if not save.key.startswith('CoreSave_'):
+            return save
+        return replace(save, parts={BLOB: encode_checkpoint(decode_checkpoint(save.parts[BLOB]))})
 
     def required_companions(self, keys: list[str]) -> list[str]:
         return ['Progress'] if any(k.startswith('CoreSave_') for k in keys) and 'Progress' not in keys else []

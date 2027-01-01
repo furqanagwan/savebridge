@@ -68,6 +68,7 @@ class MousePi(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 2416450
     xbox_package_prefix = 'PlaySideStudiosLTD.MOUSEP.I.ForHire_'
+    store_id = '9P7522HWD0NH'
     process_prefixes = ('mouse',)
     steam_per_account = False
     xbox_keep_other_blobs = True

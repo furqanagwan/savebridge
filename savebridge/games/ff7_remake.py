@@ -75,6 +75,7 @@ class Ff7Remake(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 1462040
     xbox_package_prefix = '39EA002F.EXED1_'
+    store_id = '9NRQVQ7ZRM7Z'
     process_prefixes = ('ff7remake',)
     prefix = 'ff7remake'                       # file/container name prefix
     documents_folder = 'FINAL FANTASY VII REMAKE'
@@ -207,6 +208,7 @@ class Ff7Rebirth(Ff7Remake):
     verified = ('steam-to-xbox',)
     steam_app_id = 2909400
     xbox_package_prefix = '39EA002F.EXED2_'
+    store_id = '9NP9F7WWKRP1'
     process_prefixes = ('ff7rebirth',)
     prefix = 'ff7rebirth'
     documents_folder = 'FINAL FANTASY VII REBIRTH'

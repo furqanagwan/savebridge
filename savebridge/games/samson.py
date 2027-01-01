@@ -27,6 +27,7 @@ class Samson(UnrealFilesGame):
     verified = ('steam-to-xbox',)
     steam_app_id = 3634520
     xbox_package_prefix = '29692LiquidSwords.CriminalJustice_'
+    store_id = '9N906GTHNF1S'
     process_prefixes = ('cjxpa', 'cj-win64', 'samson')
     steam_per_account = False
     steam_subdir = 'Samson/Saved/SaveGames'

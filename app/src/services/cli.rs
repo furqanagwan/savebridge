@@ -1,4 +1,4 @@
-//! Runs the savebridge converter. The app has no conversion logic of its own:
+//! Runs the Savebridge converter. The app has no conversion logic of its own:
 //! everything goes through the command line that the README documents.
 
 use std::{
@@ -91,7 +91,7 @@ pub fn run<S: AsRef<OsStr>>(args: &[S]) -> Run {
 }
 
 const NO_PYTHON: &str = "The converter needs Python 3.10 or newer, and this PC doesn't have it. \
-                         Install Python, or use a release of savebridge, which brings its own.";
+                         Install Python, or use a release of Savebridge, which brings its own.";
 
 /// Runs a command with `--json` and reads what it prints.
 pub fn json<T: DeserializeOwned, S: AsRef<OsStr>>(args: &[S]) -> anyhow::Result<T> {

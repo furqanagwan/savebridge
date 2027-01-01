@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use gpui::{
     App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, EventEmitter, FocusHandle, GlobalElementId, KeyBinding, LayoutId, MouseButton,
+    EntityInputHandler, EventEmitter, FocusHandle, FontWeight, GlobalElementId, KeyBinding, LayoutId, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, Role, ShapedLine, SharedString, Style,
     TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px, relative, rgb, size,
 };
@@ -438,14 +438,18 @@ impl Element for TextElement {
     ) -> PrepaintState {
         let input = self.0.read(cx);
         let style = window.text_style();
+        let mut font = style.font();
         let (text, color) = if input.content.is_empty() {
+            if input.pill {
+                font.weight = FontWeight::SEMIBOLD;
+            }
             (input.placeholder.clone(), rgb(theme::TEXT_SOFT).into())
         } else {
             (input.content.clone(), style.color)
         };
         let run = |len, underline| TextRun {
             len,
-            font: style.font(),
+            font: font.clone(),
             color,
             background_color: None,
             underline,
@@ -525,7 +529,7 @@ impl Render for TextInput {
             .key_context(CONTEXT)
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1()
             .w_full()
             .h(px(if self.pill { 34. } else { 40. }))
             .px_4()
@@ -552,7 +556,7 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .children(self.icon.map(icon))
-            .child(div().flex_1().min_w_0().child(TextElement(cx.entity())));
+            .child(div().flex_1().min_w_0().pb(px(1.)).child(TextElement(cx.entity())));
         focus_target_with(field, &self.focus_handle)
     }
 }

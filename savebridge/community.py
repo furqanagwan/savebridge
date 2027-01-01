@@ -1,31 +1,38 @@
 """The community save library: saves/<game>/<platform>/<save>/ in this repository.
 
-Each save is a folder with the package (save.zip, see ``savebridge.package``)
-and a copy of its manifest (save.json) for reviewers. ``saves/index.json``
-lists them all and is what the app and ``savebridge community list`` read,
-locally from a clone or from GitHub.
+Each save is a folder that ``savebridge.package`` describes. ``index`` writes three files next
+to them: index.json lists the saves, for the app and for ``savebridge community list``;
+games.json tells tools how each game keeps its saves; save.schema.json describes save.json.
 
-Submissions arrive as pull requests; ``check`` runs on every one (format,
-hashes, size, and a scan for personal data), and ``index`` rebuilds the index
-when they are merged.
+Saves arrive as pull requests. A workflow looks at each with ``check``, using the code from
+the main branch, so a pull request can't change how it is checked. One with malware is closed.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import re
+import shutil
 import struct
+import sys
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import package
+from . import package, scan
 from .games import GAMES, Game, Save, SaveError
+from .platforms import long_path
 
-MAX_ZIP = 50 * 1024 * 1024        # GitHub refuses files over 100 MB; keep well clear
-RAW = 'https://raw.githubusercontent.com/furqanagwan/savebridge/main/saves/'
+REPOSITORY = 'https://github.com/furqanagwan/savebridge'
+RAW = REPOSITORY.replace('github.com', 'raw.githubusercontent.com') + '/main/saves/'
 INDEX = 'index.json'
+GENERATED = (INDEX, 'games.json', 'save.schema.json')
+OURS = ('README.md', 'FORMAT.md', *GENERATED)
+ID = re.compile(r'[a-z0-9-]+/[a-z0-9-]+/[a-z0-9-]+')
 
 
 def repo_library() -> Path | None:
@@ -103,108 +110,182 @@ def privacy_findings(saves: list[Save], personal: dict[str, list[bytes]] | None 
 
 # ---- submitting --------------------------------------------------------------------
 
-def submit(game: Game, saves: list[Save], meta: dict, library: Path,
-           allow_personal: bool = False) -> Path:
+def submit(game: Game, saves: list[Save], meta: dict, library: Path, allow_personal: bool = False) -> Path:
     """Write a new save folder into the library; returns it. Warnings: possible_binary_ids()."""
+    saves = [game.for_sharing(s) for s in saves]
     if not allow_personal:
-        problems = privacy_findings(saves, local_ids())
-        if problems:
+        found = privacy_findings(saves, local_ids())
+        if found:
             raise SaveError('the save seems to contain personal data, so it was not packaged:\n  '
-                            + '\n  '.join(problems))
-    data, manifest = package.build(game, saves, meta)
-    if len(data) > MAX_ZIP:
-        raise SaveError(f'the package is {len(data) / 1e6:.0f} MB; the library takes up to '
-                        f'{MAX_ZIP / 1e6:.0f} MB (pick fewer saves with --only)')
+                            + '\n  '.join(found))
+    manifest, files = package.build(game, saves, meta)
+    refuse_malware(files)
+    for s in saves:
+        if not package.belongs(game, s):
+            raise SaveError(f'{s.key} does not look like a save of {game.name}')
     folder = library / game.id / manifest['platform'] / slug(f'{manifest["title"]}-{manifest["author"]}')
     if folder.exists():
         raise SaveError(f'{folder} already exists; choose another title')
-    folder.mkdir(parents=True)
-    (folder / 'save.zip').write_bytes(data)
-    (folder / package.MANIFEST).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n',
-                                           encoding='utf-8')
+    package.write(folder, manifest, files)
     return folder
 
 
-# ---- checking and indexing (CI) ------------------------------------------------------
+def refuse_malware(files: dict[str, bytes]) -> None:
+    found = scan.check(files)
+    if found:
+        raise SaveError('refused, because this can be malware:\n  ' + '\n  '.join(found))
+
+
+# ---- checking ----------------------------------------------------------------------
+
+@dataclass
+class Report:
+    malware: list[str] = field(default_factory=list)    # the save is refused
+    problems: list[str] = field(default_factory=list)   # to be put right before it can be taken
+    notes: list[str] = field(default_factory=list)      # for the person who reviews it
+
 
 def save_folders(library: Path) -> list[Path]:
     return sorted(p.parent for p in library.glob(f'*/*/*/{package.MANIFEST}'))
 
 
-def check_folder(library: Path, folder: Path) -> list[str]:
-    rel = folder.relative_to(library).parts
-    problems = []
+def check_folder(library: Path, folder: Path) -> Report:
+    game, platform = folder.relative_to(library).parts[:2]
     try:
-        outer = json.loads((folder / package.MANIFEST).read_text(encoding='utf-8'))
-    except (OSError, ValueError) as e:
-        return [f'save.json unreadable ({e})']
-    zip_path = folder / 'save.zip'
-    if not zip_path.is_file():
-        return ['save.zip missing']
-    if zip_path.stat().st_size > MAX_ZIP:
-        problems.append(f'save.zip is over {MAX_ZIP // 2**20} MB')
+        files = package.files_of(folder)
+    except (OSError, SaveError) as e:
+        return Report(problems=[str(e)])
+    # Looked at before anything else, and whatever save.json says about them.
+    report = Report(malware=[f'{name}: contains {what}' for name, data in files.items() if (what := scan.hidden(data))])
     try:
-        inner, files = package.read(zip_path)
+        manifest = package.parse((folder / package.MANIFEST).read_bytes())
+    except OSError:
+        report.problems.append(f'{package.MANIFEST} is missing')
+        return report
     except SaveError as e:
-        return problems + [str(e)]
-    if inner != outer:
-        problems.append('save.json differs from the one inside save.zip')
-    problems += package.validate(inner)
-    if inner.get('game') not in GAMES:
-        problems.append(f'unknown game {inner.get("game")!r}')
-    if len(rel) != 3 or rel[0] != inner.get('game') or rel[1] != inner.get('platform'):
-        problems.append('folder must be saves/<game>/<platform>/<name>/ matching save.json')
-    extra = set(os.listdir(folder)) - {'save.zip', package.MANIFEST}
-    if extra:
-        problems.append(f'unexpected files: {", ".join(sorted(extra))}')
-    saves = [Save(s['key'], {p: files[i['file']] for p, i in s['parts'].items()}) for s in inner['saves']]
-    problems += privacy_findings(saves)
-    return problems
+        report.problems.append(str(e))
+        return report
+    report.problems += package.problems(manifest, files)
+    if report.problems:
+        return report
+    if (manifest['game'], manifest['platform']) != (game, platform):
+        report.problems.append(f'it has to be in saves/{manifest["game"]}/{manifest["platform"]}/<name>/')
+    if not ID.fullmatch(folder.relative_to(library).as_posix()):
+        report.problems.append('the name of its folder can only have a-z, 0-9 and -')
+    saves = package.saves_in(manifest, files)
+    plugin = GAMES.get(manifest['game'])
+    if plugin is None:
+        report.problems.append('this game is not one that Savebridge supports')
+    else:
+        report.problems += [f'{s.key} does not look like a save of {plugin.name}'
+                            for s in saves if not package.belongs(plugin, s)]
+    report.problems += privacy_findings(saves)
+    report.notes += possible_binary_ids(saves)
+    return report
 
 
-def folder_warnings(folder: Path) -> list[str]:
-    """Things a reviewer should look at that don't fail the check."""
-    try:
-        manifest, files = package.read(folder / 'save.zip')
-    except SaveError:
-        return []
-    return possible_binary_ids([Save(s['key'], {p: files[i['file']] for p, i in s['parts'].items()})
-                                for s in manifest['saves']])
+def check(library: Path, only: list[str] | None = None, antivirus: bool = False) -> dict[str, Report]:
+    """A report for every save, or for those with the ids in ``only``. With ``antivirus``, one
+    has to look at all files as well."""
+    folders = save_folders(library) if only is None else [library / i for i in only]
+    reports = {f.relative_to(library).as_posix(): check_folder(library, f) for f in folders}
+    if only is None:
+        for p in library.rglob('*'):
+            path = p.relative_to(library).as_posix()
+            if not p.is_dir() and path not in OURS and '/'.join(path.split('/')[:3]) not in reports:
+                reports[path] = Report(problems=['this file does not belong to any save'])
+    for folder in ([library] if only is None else folders) if antivirus else []:
+        try:
+            found = scan.folder(folder)
+        except OSError as e:
+            raise SaveError(str(e)) from None
+        for path, name in found.items():
+            parts = path.relative_to(library).parts
+            reports.setdefault('/'.join(parts[:3]), Report()).malware.append(f'{"/".join(parts[3:])}: {name}')
+    return reports
 
 
-def check(library: Path) -> dict[str, list[str]]:
-    return {str(f.relative_to(library)).replace('\\', '/'): check_folder(library, f) for f in save_folders(library)}
+def touched(paths: list[str]) -> tuple[list[str], list[str]]:
+    """What a pull request changes: the ids of its saves, and the files that can't come with them."""
+    saves, others = set(), []
+    for path in paths:
+        m = re.fullmatch(rf'saves/({ID.pattern})/(?:{re.escape(package.MANIFEST)}|files/.+)', path)
+        if m:
+            saves.add(m.group(1))
+        else:
+            others.append(path)
+    if not saves:   # a change to Savebridge itself, which has other checks
+        others = [p for p in others if p.startswith('saves/') and p.removeprefix('saves/') not in OURS]
+    return sorted(saves), others
 
+
+def markdown(reports: dict[str, Report]) -> str:
+    """The reports as a comment for a pull request. What came with a save may not format it."""
+    def plain(text: str) -> str:
+        return re.sub(r"[^A-Za-z0-9 .,:;/()+=%'_-]", '?', text)[:300]
+    out = []
+    for save, r in reports.items():
+        verdict = 'malware found' if r.malware else 'needs a change' if r.problems else 'looks good'
+        out.append(f'**{plain(save)}**: {verdict}')
+        out += [f'- {plain(line)}' for line in [*r.malware, *r.problems][:20]]
+        out += [f'- Note: {plain(line)}' for line in r.notes[:5]]
+        out.append('')
+    return '\n'.join(out)
+
+
+# ---- the files next to the saves -----------------------------------------------------
 
 def build_index(library: Path) -> list[dict]:
     entries = []
     for folder in save_folders(library):
-        m = json.loads((folder / package.MANIFEST).read_text(encoding='utf-8'))
+        m = package.parse((folder / package.MANIFEST).read_bytes())
         game = GAMES.get(m['game'])
         entries.append({
-            'id': str(folder.relative_to(library)).replace('\\', '/'),
+            'id': folder.relative_to(library).as_posix(),
             'game': m['game'], 'game_name': game.name if game else m['game'],
             'title': m['title'], 'description': m.get('description', ''), 'author': m['author'],
             'platform': m['platform'], 'platform_name': package.PLATFORMS.get(m['platform'], m['platform']),
             'game_version': m['game_version'], 'tested': m.get('tested', []),
             'saves': [{'key': s['key'], 'summary': s.get('summary', '')} for s in m['saves']],
-            'size': (folder / 'save.zip').stat().st_size, 'created': m.get('created'),
+            'size': sum(f['size'] for s in m['saves'] for f in s['files']), 'created': m.get('created'),
         })
     return sorted(entries, key=lambda e: (e['game_name'].lower(), e['platform'], e['title'].lower()))
 
 
-def write_index(library: Path) -> Path:
-    p = library / INDEX
-    p.write_text(json.dumps(build_index(library), indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
-    return p
+def games() -> list[dict]:
+    """What a tool has to know about each game: its ids in the stores, and how it keeps its saves."""
+    out = []
+    for g in sorted(GAMES.values(), key=lambda g: g.name.lower()):
+        module = sys.modules[type(g).__module__]
+        out.append({
+            'id': g.id, 'name': g.name, 'steam_app_id': g.steam_app_id,
+            'xbox_package': g.xbox_package_prefix.rstrip('_'), 'store_id': g.store_id,
+            'playstation': list(g.playstation), 'loaded_in_game': list(g.verified),
+            'code': f'{type(g).__module__.replace(".", "/")}.py',
+            'format': '\n\n'.join(inspect.cleandoc(about) for about in (module.__doc__, type(g).__doc__) if about),
+        })
+    return out
+
+
+def write_index(library: Path) -> list[Path]:
+    contents = {INDEX: (build_index(library), 1), 'games.json': (games(), 2),
+                'save.schema.json': (package.SCHEMA, 2)}
+    assert contents.keys() == set(GENERATED)
+    for name, (data, indent) in contents.items():
+        (library / name).write_text(json.dumps(data, indent=indent, ensure_ascii=False) + '\n',
+                                    encoding='utf-8', newline='\n')
+    return [library / name for name in contents]
 
 
 # ---- browsing and downloading ------------------------------------------------------
 
-def _get(url: str) -> bytes:
+def _get(url: str, most: int = 20 * 1024 * 1024) -> bytes:
     req = urllib.request.Request(url, headers={'User-Agent': 'savebridge'})
     with urllib.request.urlopen(req, timeout=60) as r:
-        return r.read()
+        data = r.read(most + 1)
+    if len(data) > most:
+        raise OSError('the answer is longer than it should be')
+    return data
 
 
 def load_index(library: Path | None = None) -> list[dict]:
@@ -222,17 +303,37 @@ def load_index(library: Path | None = None) -> list[dict]:
 
 
 def download(save_id: str, dest_root: Path, library: Path | None = None) -> Path:
-    """Fetch one save's package; returns the local save.zip."""
-    if not re.fullmatch(r'[a-z0-9-]+/[a-z0-9-]+/[a-z0-9-]+', save_id):
+    """Fetch one save, check it, and only then put it on the disk. Returns its folder."""
+    if not ID.fullmatch(save_id):
         raise SaveError(f'not a community save id: {save_id}')
-    dest = dest_root / save_id.replace('/', os.sep) / 'save.zip'
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if library is not None and (library / save_id / 'save.zip').is_file():
-        dest.write_bytes((library / save_id / 'save.zip').read_bytes())
-    else:
-        try:
-            dest.write_bytes(_get(RAW + save_id + '/save.zip'))
-        except Exception as e:  # noqa: BLE001
-            raise SaveError(f'could not download {save_id} ({e})') from None
-    package.read(dest)  # verify hashes before anyone imports it
+
+    def get(path: str, most: int) -> bytes:
+        if library is not None:
+            return (library / save_id / path).read_bytes()
+        return _get(f'{RAW}{save_id}/{path}', most)
+
+    try:
+        manifest = package.parse(get(package.MANIFEST, package.MAX_MANIFEST))
+        package.check_version(manifest)
+        wrong = package.problems(manifest)
+        files = {}
+        if not wrong:
+            listed = [f for s in manifest['saves'] for f in s['files']]
+            with ThreadPoolExecutor(8) as pool:
+                found = pool.map(lambda f: get(f['path'], f['size']), listed)
+                files = {f['path']: data for f, data in zip(listed, found)}
+            wrong = package.problems(manifest, files)
+    except SaveError:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise SaveError(f'could not download {save_id} ({e})') from None
+    if wrong:
+        raise SaveError(f'{save_id} did not arrive as it should: ' + '; '.join(wrong[:5]))
+    refuse_malware(files)
+    dest = dest_root / Path(save_id)
+    if dest.exists():
+        if any(dest.iterdir()) and not package.is_package(dest):
+            raise SaveError(f'{dest} has other files in it')
+        shutil.rmtree(long_path(dest))
+    package.write(dest, manifest, files)
     return dest

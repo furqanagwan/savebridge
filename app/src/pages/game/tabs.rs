@@ -10,8 +10,8 @@ use gpui::{
 use super::{GamePage, SaveRow, Store};
 use crate::{
     controls::{
-        Button, Expander, Notice, NoticeBar, Select, Severity, Switch, busy, caption, check_box, chip, focus_target, label,
-        mono, panel, row, soft, strong, subheading,
+        Button, Expander, Notice, NoticeBar, Select, Severity, Switch, body, caption, check_box, chip, focus_target, label,
+        mono, panel, placeholder_rows, row, soft, strong, subheading,
     },
     pages::{community, empty, profile},
     services::{
@@ -301,25 +301,26 @@ impl GamePage {
                     .justify_between()
                     .gap_8()
                     .child(
-                        soft(
+                        body(
                             "Saves that other players shared. You see what changes before anything is written, and \
                              your own saves are backed up first.",
                         )
+                        .min_w_0()
                         .max_w(px(760.)),
                     )
-                    .child(community::share_button("share")),
+                    .child(div().flex_none().child(community::share_button("share"))),
             )
             .children(self.community.error.clone().map(|error| {
                 NoticeBar::new("community error", Notice::error("Couldn't load community saves", error))
             }))
-            .when(self.community.busy() && self.community.value.is_none(), |tab| tab.child(busy("Loading…")))
+            .when(self.community.busy() && self.community.value.is_none(), |tab| tab.child(placeholder_rows(3, px(110.))))
             .child(list)
     }
 
     // ---- save locations -------------------------------------------------------------------
 
     pub(super) fn locations_tab(&self, game: &Game) -> Div {
-        let Some(location) = &game.location else { return div().child(busy("Looking for saves…")) };
+        let Some(location) = &game.location else { return placeholder_rows(2, px(200.)) };
         let (steam, xbox) = (&location.steam, &location.xbox);
         let steam_note = match steam.per_pc {
             true => "This game keeps one set of Steam saves for the whole PC.",
@@ -352,7 +353,7 @@ impl GamePage {
                 .primary()
                 .on_click(|_, window, cx| shell::open(Section::Profile, window, cx));
             return tab
-                .child(soft("Sign in to see your achievements in this game, and which ones a copied save can still unlock."))
+                .child(body("Sign in to see your achievements in this game, and which ones a copied save can still unlock."))
                 .child(div().flex().child(sign_in))
                 .child(about);
         }
@@ -360,7 +361,7 @@ impl GamePage {
             let notice = Notice::error("Couldn't load the achievements", error);
             return tab.child(NoticeBar::new("achievements error", notice)).child(about);
         }
-        let Some(played) = self.played.value.clone() else { return tab.child(busy("Loading your achievements…")) };
+        let Some(played) = self.played.value.clone() else { return tab.child(placeholder_rows(6, px(88.))) };
         let Some(title) = &played.title else {
             return tab.child(empty("You haven't played the Xbox version yet.")).child(about);
         };
@@ -371,8 +372,9 @@ impl GamePage {
             div()
                 .flex()
                 .flex_col()
+                .gap_1()
                 .child(subheading(title.progress_text()))
-                .child(soft(profile::kinds(&played.achievements))),
+                .child(body(profile::kinds(&played.achievements))),
         )
         .child(about)
         .child(div().flex().flex_col().children(rows))
@@ -416,7 +418,7 @@ impl GamePage {
             .flex()
             .flex_col()
             .gap_4()
-            .child(soft(
+            .child(body(
                 "Made before every write. Restoring one backs up the current saves first, so you can undo that too.",
             ))
             .children(
@@ -424,7 +426,7 @@ impl GamePage {
                     NoticeBar::new("backups error", Notice::error("Couldn't list backups", error))
                 }),
             )
-            .when(self.backups.busy() && self.backups.value.is_none(), |tab| tab.child(busy("Loading…")))
+            .when(self.backups.busy() && self.backups.value.is_none(), |tab| tab.child(placeholder_rows(3, px(70.))))
             .child(list)
     }
 }

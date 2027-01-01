@@ -28,7 +28,7 @@ pub struct LocalTime {
 impl FromStr for LocalTime {
     type Err = anyhow::Error;
 
-    /// Reads `2026-12-31T16:32:43`, with or without the time and what follows it.
+    /// Reads `2026-01-02T03:04:05`, with or without the time and what follows it.
     fn from_str(text: &str) -> anyhow::Result<Self> {
         let mut parts = text.split(|c: char| !c.is_ascii_digit()).map_while(|part| part.parse().ok());
         let (year, month, day) = Option::zip(parts.next(), parts.next())
@@ -87,12 +87,12 @@ mod tests {
 
     #[test]
     fn reads_what_the_converter_prints() {
-        let time: LocalTime = "2026-12-31T16:32:43.123456".parse().unwrap();
-        assert_eq!((time.year, time.month, time.day, time.hour, time.minute, time.second), (2026, 12, 31, 16, 32, 43));
-        assert_eq!("2026-12-31".parse::<LocalTime>().unwrap().hour, 0);
+        let time: LocalTime = "2026-01-02T03:04:05.678901".parse().unwrap();
+        assert_eq!((time.year, time.month, time.day, time.hour, time.minute, time.second), (2026, 1, 2, 3, 4, 5));
+        assert_eq!("2026-01-02".parse::<LocalTime>().unwrap().hour, 0);
         assert!("soon".parse::<LocalTime>().is_err());
-        assert!(time > "2026-12-31T16:32:42".parse().unwrap());
-        assert!(time.to_string().contains("32"), "{time}");
+        assert!(time > "2026-01-02T03:04:04".parse().unwrap());
+        assert!(time.to_string().contains("04"), "{time}");
     }
 
     #[test]

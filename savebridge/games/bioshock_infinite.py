@@ -169,6 +169,7 @@ class BioShockInfinite(Game):
     note = 'Imported saves are added next to yours; Clash in the Clouds only when picked'
     steam_app_id = 8870
     xbox_package_prefix = '79ACB67D.BioShockInfinite_'
+    store_id = 'BTC8BR7V276X'
     # The Xbox build is XGame.exe; the full name keeps Windows' XGameHelper.exe out.
     process_prefixes = ('bioshockinfinite', 'xgame.exe')
 

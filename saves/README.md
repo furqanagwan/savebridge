@@ -1,76 +1,91 @@
 # Community saves
 
-Saves shared by players, ready to load on Steam or Xbox PC with savebridge.
-Each one says who made it, which platform it came from, which game version it
-was made on, and where it has been confirmed to load.
-
-```
-saves/<game>/<platform>/<save>/
-    save.zip     the save, in savebridge's platform-neutral form
-    save.json    who, what, which version, where it was tested
-```
-
-`<platform>` is where the save was made: `steam`, `xbox-pc`, `xbox-series`,
-`ps3`, `ps4` or `ps5`. The game ids are the ones `python -m savebridge games`
-lists.
+Saves that players shared, ready to load on Steam or Xbox PC with Savebridge.
+Each one says who made it, on which platform and version of the game, and where
+it was seen to load.
 
 ## Using a save
 
-In the app: open the game and pick **Community saves**. On the command line:
+In the app, open the game, choose **Community saves** and pick one. You see what
+will change before anything is written, and your own saves are backed up first.
+
+On the command line:
 
 ```powershell
 python -m savebridge community list witcher3
 python -m savebridge community get witcher3/steam/<save>
-python -m savebridge import witcher3 "<the save.zip it printed>" --to xbox
+python -m savebridge import witcher3 "<the folder it printed>" --to xbox
 ```
-
-Importing previews the change, backs up your own saves first and verifies the
-result, like any other import. Imported saves are added next to yours where the
-game allows it.
 
 ## Sharing a save
 
-1. Fork this repository and clone your fork.
-2. Package the save. Use your own saves (`--from steam` or `--from xbox`), or
-   give the save files or folder:
+**1. Package it.** In a folder of your choice, run this with your own saves
+(`--from steam` or `--from xbox`), or give the save files instead:
 
-   ```powershell
-   python -m savebridge submit witcher3 --from steam --only ManualSave_... `
-       --title "NG+ ready, all armour sets" --author yourname --platform steam `
-       --game-version 4.04 --tested-on steam `
-       --description "Main story and both expansions done; ready for New Game+."
-   ```
+```powershell
+python -m savebridge submit witcher3 --from steam --only ManualSave_... `
+    --title "NG+ ready, all armour sets" --author yourname --platform steam `
+    --game-version 4.04 --tested-on steam `
+    --description "Main story and both expansions done; ready for New Game+."
+```
 
-   This creates `saves/<game>/<platform>/<save>/`. It refuses saves that seem to
-   contain personal data (see below).
-3. Commit that folder (only that folder) and open a pull request. The checks run
-   automatically; a maintainer reviews and merges.
+This checks the save and puts it into `saves\witcher3\steam\<save>`. No Python?
+The app brings its own: use `converter\python.exe` in its folder.
 
-Write a useful description: what is finished, what is still left to do, and
-which achievements the save can still give (story achievements only unlock for
-what is played after the save point).
+**2. Upload it.** [Fork this repository](../../../fork).
+In your fork, open `saves`, choose **Add file**, **Upload files**, and drag the
+folder of the game (here `witcher3`) onto the page. After that, choose
+**Contribute**, **Open pull request**. For more than 100 files, or one over
+25 MB, use Git instead.
+
+**3. Wait for the check.** A comment tells you within minutes whether the save
+passed. Then a person looks at it and adds it.
+
+Write a useful description: what is finished, what is left to do, and which
+achievements the save can still give. Story achievements only unlock for what is
+played after the save.
 
 ## Rules
 
-- Share only saves you made, or have the creator's permission to share.
-- No saves edited to unlock paid content, or for use in online or competitive
-  modes.
-- One playthrough per submission (several slots of it are fine). 50 MB at most.
-- The save must load: say where you tested it (`--tested-on`). Untested saves
-  are labelled as such.
+- Share only saves you made, or may share.
+- No saves that unlock paid content, and none for online or competitive modes.
+- One playthrough at a time; several slots of it are fine. 50 MB at most.
+- Say where you saw it load (`--tested-on`).
+
+## Malware
+
+A shared save is rejected if anything in it can be malware. Its pull request is
+closed, and it never gets here. Three things are checked:
+
+- **It is a save.** Savebridge has to be able to load it as a save of its game.
+  Programs, scripts, archives and documents are refused, and so is a save with a
+  program hidden inside.
+- **It doesn't trick the game.** Some games can be made to start a program by
+  what a save says. Saves with the known ways to do that are refused.
+- **An antivirus finds nothing.** ClamAV scans every upload, and the whole
+  library again every week with the latest signatures.
+
+Savebridge repeats this on your PC, with your own antivirus, before it writes
+any save that you import, wherever it comes from.
+
+No scan finds everything, least of all in the saves of games that compress them.
+If a save looks suspicious, please
+[report it](../../../issues/new/choose).
 
 ## Privacy
 
-Saves can carry account IDs or user names. `submit` scans the save for your
-SteamID, Xbox user ID and Windows user name (in any encoding), and for any
-readable SteamID, Xbox user ID, email address or Windows user-folder path, and
-refuses to package it if it finds one. The same scan runs on every pull
-request. Some formats are compressed or encrypted, so the scan can't see
-everything: only submit saves you are comfortable publishing. The author name
-you give is published with the save.
+Saves can hold account IDs or names. Savebridge looks for your SteamID, Xbox user
+ID and Windows user name, and for any email address or user folder, and refuses
+to package the save if it finds one. Uploads are checked the same way. Some games
+compress their saves, which hides such things, so share only what you are
+comfortable with. The author name you give is published with the save.
 
-## Testing and versions
+## Versions
 
-`tested` in save.json lists where a save was confirmed to load, by whom and on
-which game version. A newer game version usually loads older saves, but not
-the other way round, so pick a save made on your version or older.
+A game usually loads saves from an older version, but not from a newer one. Pick
+a save from your version or an older one.
+
+## For tools and AI
+
+All saves have the same layout, with plain files and JSON that describes them:
+see [FORMAT.md](FORMAT.md).

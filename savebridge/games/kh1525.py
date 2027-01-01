@@ -222,6 +222,7 @@ class KingdomHearts1525(Game):
     note = 'KH Final Mix, Re:Chain of Memories and KH II Final Mix; a game\'s saves move as a set'
     steam_app_id = 2552430
     xbox_package_prefix = '39EA002F.KH1.52.5_'
+    store_id = '9PHFH70F3ZRW'
     process_prefixes = ('kingdom hearts', 'khfm', 'kh2fm', 'khrecom', 'kingdomhearts')
     xbox_keep_other_blobs = False
 

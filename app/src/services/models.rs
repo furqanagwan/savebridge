@@ -14,6 +14,9 @@ pub struct GameInfo {
     pub steam_app_id: Option<u64>,
     #[serde(default)]
     pub xbox_package: Option<String>,
+    /// In the Microsoft Store.
+    #[serde(default)]
+    pub store_id: String,
     /// The consoles whose saves can be converted: "ps4", "ps5".
     #[serde(default)]
     pub playstation: Vec<String>,
@@ -308,7 +311,7 @@ impl Backup {
 
 pub fn size_text(bytes: u64) -> String {
     if bytes < 1 << 20 {
-        format!("{:.0} KB", bytes as f64 / 1024.)
+        format!("{:.0} KB", (bytes as f64 / 1024.).ceil())
     } else {
         format!("{:.1} MB", bytes as f64 / 1_048_576.)
     }
@@ -526,6 +529,7 @@ mod tests {
         assert_eq!(folder.who(), "Shared by every account on this PC");
         assert_eq!(SaveFolder::default().summary(), "No saves yet");
         assert_eq!(size_text(2048), "2 KB");
+        assert_eq!(size_text(90), "1 KB");
         assert_eq!(size_text(3 << 20), "3.0 MB");
     }
 }

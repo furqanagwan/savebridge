@@ -2,14 +2,15 @@
 
 use futures::channel::oneshot;
 use gpui::{
-    AsyncWindowContext, Context, Div, FocusHandle, IntoElement, ParentElement, Pixels, Role, SharedString, Styled,
-    Window, WindowControlArea, div, prelude::*, px, rgb,
+    AsyncWindowContext, Context, Div, FocusHandle, ParentElement, Pixels, Role, SharedString, Styled, Window,
+    WindowControlArea, div, prelude::*, px, rgb,
 };
 
 use super::{Shell, later};
 use crate::{
     controls::{Button, Scroller, chip, icon, label, mono, soft, strong, subheading},
     focus,
+    motion::{self, Slide},
     services::models::{Change, Changes},
     theme::{self, icon},
 };
@@ -32,12 +33,20 @@ pub enum Body {
 
 pub(super) struct Asked {
     question: Question,
+    slide: Slide,
     answer: Option<oneshot::Sender<bool>>,
     scroller: Scroller,
     focus: FocusHandle,
     cancel: FocusHandle,
     /// Gets focus back when the dialog closes.
     before: Option<FocusHandle>,
+}
+
+impl Asked {
+    /// How much of it is to be seen: less than 1 while it appears or goes.
+    pub(super) fn strength(&self, window: &Window) -> f32 {
+        self.slide.draw(window)
+    }
 }
 
 /// Shows a dialog. False when the user cancels or closes it.
@@ -51,8 +60,11 @@ pub async fn ask(question: Question, cx: &mut AsyncWindowContext) -> bool {
 
 impl Shell {
     fn show(&mut self, question: Question, answer: oneshot::Sender<bool>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut slide = Slide::closed(motion::PANEL);
+        slide.set(true, cx);
         let asked = Asked {
             question,
+            slide,
             answer: Some(answer),
             scroller: Scroller::new(cx),
             focus: cx.focus_handle(),
@@ -64,17 +76,24 @@ impl Shell {
         cx.notify();
     }
 
+    /// Whether a dialog waits for an answer.
+    pub(super) fn asking(&self) -> bool {
+        self.asked.as_ref().is_some_and(|asked| asked.slide.is_open())
+    }
+
     pub(super) fn answer(&mut self, yes: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(mut asked) = self.asked.take() else { return };
-        if let Some(answer) = asked.answer.take() {
-            answer.send(yes).ok();
-        }
-        window.focus(&asked.before.unwrap_or(self.focus.clone()), cx);
+        let Some(asked) = self.asked.as_mut() else { return };
+        // The answer is given once, also if the button is pressed again while the dialog goes.
+        let Some(answer) = asked.answer.take() else { return };
+        answer.send(yes).ok();
+        asked.slide.set(false, cx);
+        window.focus(&asked.before.take().unwrap_or(self.focus.clone()), cx);
         cx.notify();
     }
 
-    pub(super) fn dialog(&self, asked: &Asked, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn dialog(&self, asked: &Asked, shown: f32, cx: &mut Context<Self>) -> Div {
         let question = &asked.question;
+        let open = asked.slide.is_open();
         let buttons = div()
             .flex()
             .flex_none()
@@ -123,7 +142,7 @@ impl Shell {
             .border_1()
             .border_color(theme::white(0.08))
             .shadow(theme::raised())
-            .child(focus::trap(&asked.focus))
+            .when(open, |panel| panel.child(focus::trap(&asked.focus)))
             .child(div().flex_none().px_8().pt_6().pb_3().child(subheading(question.title.clone())))
             .child(
                 div()
@@ -136,18 +155,23 @@ impl Shell {
             )
             .child(div().flex().flex_col().flex_none().gap_2().px_8().pt_4().children(notes))
             .child(buttons);
-        div()
+        let over = div()
             .absolute()
             .inset_0()
+            .opacity(shown)
             .bg(theme::scrim())
-            .occlude()
             .flex()
             .items_center()
             .justify_center()
             .p_8()
-            .pt(theme::TITLE_BAR + px(16.))
-            .child(div().absolute().top_0().left_0().right_0().h(theme::TITLE_BAR).window_control_area(WindowControlArea::Drag))
-            .child(panel)
+            .pt(theme::TITLE_BAR + px(16.));
+        match open {
+            true => over
+                .occlude()
+                .child(div().absolute().top_0().left_0().right_0().h(theme::TITLE_BAR).window_control_area(WindowControlArea::Drag))
+                .child(panel),
+            false => over.child(focus::silent(panel)),
+        }
     }
 }
 

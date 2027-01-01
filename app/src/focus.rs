@@ -4,15 +4,15 @@
 //! puts a [`marker`] inside itself, which reports where it is on screen in each
 //! frame. A direction then goes to the nearest control on that side.
 
-use std::{
-    collections::HashMap,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, time::Instant};
 
 use gpui::{
-    App, Bounds, ElementId, EntityId, FocusHandle, Global, GlobalElementId, IntoElement, KeyDownEvent, KeyUpEvent,
-    Keystroke, Pixels, PlatformInput, ScrollHandle, Styled, Window, canvas, point, px,
+    AnyElement, App, Axis, Bounds, Element, ElementId, EntityId, FocusHandle, Global, GlobalElementId, InspectorElementId,
+    IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, LayoutId, Pixels, PlatformInput, Point, ScrollHandle, Styled, Window,
+    canvas, point, px,
 };
+
+use crate::motion::{self, Motion};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -26,19 +26,24 @@ pub enum Direction {
 pub struct FocusMap {
     handles: HashMap<GlobalElementId, FocusHandle>,
     items: Vec<(FocusHandle, Bounds<Pixels>)>,
-    /// Scrolling areas, with the handle of the element that scrolls.
-    areas: Vec<(FocusHandle, ScrollHandle)>,
+    /// Scrolling areas, with the handle of the element that scrolls. A row of cards
+    /// scrolls sideways, inside a page that scrolls down.
+    areas: Vec<(FocusHandle, ScrollHandle, Axis)>,
     /// Open dialogs and menus, innermost last: focus stays inside.
     traps: Vec<FocusHandle>,
-    glide: Option<Glide>,
+    /// What is being drawn can't take focus, such as a page that is fading out.
+    silent: bool,
+    glides: Vec<Glide>,
 }
 
 impl Global for FocusMap {}
 
+/// A scrolling area on its way to another place.
 struct Glide {
     scroll: ScrollHandle,
-    from: Pixels,
-    to: Pixels,
+    motion: Motion,
+    from: Point<Pixels>,
+    to: Point<Pixels>,
     start: Instant,
 }
 
@@ -73,7 +78,12 @@ pub fn forget(page: EntityId, cx: &mut App) {
 pub fn marker(handle: &FocusHandle) -> impl IntoElement + use<> {
     let handle = handle.clone();
     canvas(
-        move |bounds, _, cx| cx.default_global::<FocusMap>().items.push((handle, bounds)),
+        move |bounds, _, cx| {
+            let map = cx.default_global::<FocusMap>();
+            if !map.silent {
+                map.items.push((handle, bounds));
+            }
+        },
         |_, _, _, _| {},
     )
     .absolute()
@@ -81,9 +91,72 @@ pub fn marker(handle: &FocusHandle) -> impl IntoElement + use<> {
 }
 
 /// Put this inside a scrolling element, so focus can bring its controls into view.
-pub fn area(handle: &FocusHandle, scroll: &ScrollHandle) -> impl IntoElement + use<> {
-    let entry = (handle.clone(), scroll.clone());
-    canvas(move |_, _, cx| cx.default_global::<FocusMap>().areas.push(entry), |_, _, _, _| {}).absolute().size_0()
+pub fn area(handle: &FocusHandle, scroll: &ScrollHandle, axis: Axis) -> impl IntoElement + use<> {
+    let entry = (handle.clone(), scroll.clone(), axis);
+    let add = move |_, _: &mut Window, cx: &mut App| {
+        let map = cx.default_global::<FocusMap>();
+        if !map.silent {
+            map.areas.push(entry);
+        }
+    };
+    canvas(add, |_, _, _, _| {}).absolute().size_0()
+}
+
+/// Draws something as it is, but nothing in it can take focus.
+pub fn silent(child: impl IntoElement) -> Silent {
+    Silent(child.into_any_element())
+}
+
+pub struct Silent(AnyElement);
+
+impl Element for Silent {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.0.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        cx.default_global::<FocusMap>().silent = true;
+        self.0.prepaint(window, cx);
+        cx.default_global::<FocusMap>().silent = false;
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0.paint(window, cx);
+    }
 }
 
 /// Put this inside an open dialog or menu to keep focus in it.
@@ -103,18 +176,28 @@ pub fn step(direction: Direction, window: &mut Window, cx: &mut App) -> bool {
     let Some(from) = items.iter().find(|(handle, _)| *handle == current).map(|(_, bounds)| *bounds) else {
         return false;
     };
-    let home = area_of(&current, window, cx);
+    let place = |scroll: &Option<ScrollHandle>| scroll.as_ref().map(ScrollHandle::bounds);
+    let hidden = |scroll: &Option<ScrollHandle>, item: &Bounds<Pixels>| {
+        scroll.as_ref().is_some_and(|scroll| !scroll.bounds().intersects(item))
+    };
+    let home = area_of(&current, Axis::Vertical, window, cx);
+    let row = area_of(&current, Axis::Horizontal, window, cx);
     let best = items
         .iter()
         .filter(|(handle, _)| *handle != current)
         .filter_map(|(handle, bounds)| {
             let mut score = distance(direction, from, *bounds)?;
-            let area = area_of(handle, window, cx);
-            if area.as_ref().map(ScrollHandle::bounds) != home.as_ref().map(ScrollHandle::bounds) {
-                // Prefer staying in the same scrolling area; never jump to something out of sight.
-                if area.is_some_and(|scroll| !scroll.bounds().intersects(bounds)) {
+            // Never jump to something out of sight, unless it is further along the same row or page.
+            let other_row = area_of(handle, Axis::Horizontal, window, cx);
+            if place(&other_row) != place(&row) && hidden(&other_row, bounds) {
+                return None;
+            }
+            let area = area_of(handle, Axis::Vertical, window, cx);
+            if place(&area) != place(&home) {
+                if hidden(&area, bounds) {
                     return None;
                 }
+                // Prefer staying in the same page.
                 score += 100_000.;
             }
             Some((score, handle.clone()))
@@ -146,8 +229,13 @@ pub fn next(forward: bool, window: &mut Window, cx: &mut App) {
 pub fn focus(target: &FocusHandle, window: &mut Window, cx: &mut App) {
     window.focus(target, cx);
     let bounds = cx.default_global::<FocusMap>().items.iter().find(|(handle, _)| handle == target).map(|(_, b)| *b);
-    if let (Some(bounds), Some(scroll)) = (bounds, area_of(target, window, cx)) {
-        reveal(bounds, scroll, window, cx);
+    if let Some(bounds) = bounds {
+        if let Some(scroll) = area_of(target, Axis::Vertical, window, cx) {
+            reveal(bounds, scroll, window, cx);
+        }
+        if let Some(scroll) = area_of(target, Axis::Horizontal, window, cx) {
+            reveal_in_row(bounds, scroll, window, cx);
+        }
     }
     window.refresh();
 }
@@ -177,16 +265,17 @@ pub fn first(window: &Window, cx: &App) -> Option<FocusHandle> {
     reachable(window, cx)
         .into_iter()
         .map(|(handle, _)| handle)
-        .find(|handle| is_trapped(cx) || area_of(handle, window, cx).is_some())
+        .find(|handle| is_trapped(cx) || area_of(handle, Axis::Vertical, window, cx).is_some())
 }
 
 /// Scrolls the page that holds focus, or the first one on screen.
 pub fn scroll_by(delta: Pixels, window: &mut Window, cx: &mut App) {
-    let focused = window.focused(cx).and_then(|handle| area_of(&handle, window, cx));
+    let focused = window.focused(cx).and_then(|handle| area_of(&handle, Axis::Vertical, window, cx));
     let map = cx.default_global::<FocusMap>();
-    map.glide = None;
-    if let Some(scroll) = focused.or_else(|| map.areas.last().map(|(_, scroll)| scroll.clone())) {
-        let y = clamp(&scroll, scroll.offset().y - delta);
+    let mut pages = map.areas.iter().filter(|(.., axis)| *axis == Axis::Vertical);
+    if let Some(scroll) = focused.or_else(|| pages.next_back().map(|(_, scroll, _)| scroll.clone())) {
+        map.glides.retain(|glide| glide.scroll.bounds() != scroll.bounds());
+        let y = clamp(-scroll.max_offset().y, scroll.offset().y - delta);
         scroll.set_offset(point(scroll.offset().x, y));
         window.refresh();
     }
@@ -208,9 +297,11 @@ fn reachable(window: &Window, cx: &App) -> Vec<(FocusHandle, Bounds<Pixels>)> {
         .collect()
 }
 
-fn area_of(handle: &FocusHandle, window: &Window, cx: &App) -> Option<ScrollHandle> {
-    let map = cx.try_global::<FocusMap>()?;
-    map.areas.iter().rev().find(|(area, _)| area.contains(handle, window)).map(|(_, scroll)| scroll.clone())
+/// The innermost area around a control that scrolls this way.
+fn area_of(handle: &FocusHandle, axis: Axis, window: &Window, cx: &App) -> Option<ScrollHandle> {
+    let mut areas = cx.try_global::<FocusMap>()?.areas.iter().rev();
+    let found = areas.find(|(area, _, scrolls)| *scrolls == axis && area.contains(handle, window));
+    found.map(|(_, scroll, _)| scroll.clone())
 }
 
 /// How far `to` is from `from` in a direction, or `None` if it isn't on that side.
@@ -233,8 +324,8 @@ fn distance(direction: Direction, from: Bounds<Pixels>, to: Bounds<Pixels>) -> O
     (ahead > -4.).then(|| ahead.max(0.) + aside * 3. + f32::from(drift).abs() * 0.1)
 }
 
-fn clamp(scroll: &ScrollHandle, y: Pixels) -> Pixels {
-    y.max(-scroll.max_offset().y).min(px(0.))
+fn clamp(least: Pixels, offset: Pixels) -> Pixels {
+    offset.max(least).min(px(0.))
 }
 
 fn reveal(bounds: Bounds<Pixels>, scroll: ScrollHandle, window: &mut Window, cx: &mut App) {
@@ -252,26 +343,54 @@ fn reveal(bounds: Bounds<Pixels>, scroll: ScrollHandle, window: &mut Window, cx:
     if to > px(-120.) {
         to = px(0.);
     }
-    let to = clamp(&scroll, to);
-    if (to - offset).abs() > px(1.) {
-        cx.default_global::<FocusMap>().glide = Some(Glide { scroll, from: offset, to, start: Instant::now() });
-        glide(window);
+    glide(&scroll, point(scroll.offset().x, to), motion::PANEL, window, cx);
+}
+
+fn reveal_in_row(bounds: Bounds<Pixels>, scroll: ScrollHandle, window: &mut Window, cx: &mut App) {
+    let view = scroll.bounds();
+    let offset = scroll.offset().x;
+    let mut to = offset;
+    // At the right, leave room for the button that moves the row.
+    if bounds.right() > view.right() - px(56.) {
+        to = offset - (bounds.right() - (view.right() - px(56.)));
+    }
+    if bounds.left() + (to - offset) < view.left() {
+        to = offset + (view.left() - bounds.left());
+    }
+    glide(&scroll, point(to, scroll.offset().y), motion::PANEL, window, cx);
+}
+
+/// Scrolls an area to a place in a few frames.
+pub fn glide(scroll: &ScrollHandle, to: Point<Pixels>, motion: Motion, window: &mut Window, cx: &mut App) {
+    let (from, most) = (scroll.offset(), scroll.max_offset());
+    let to = point(clamp(-most.x, to.x), clamp(-most.y, to.y));
+    if (to.x - from.x).abs() <= px(1.) && (to.y - from.y).abs() <= px(1.) {
+        return;
+    }
+    if cx.reduce_motion() {
+        scroll.set_offset(to);
+        window.refresh();
+        return;
+    }
+    let map = cx.default_global::<FocusMap>();
+    let moving = !map.glides.is_empty();
+    map.glides.retain(|glide| glide.scroll.bounds() != scroll.bounds());
+    map.glides.push(Glide { scroll: scroll.clone(), motion, from, to, start: Instant::now() });
+    if !moving {
+        keep_gliding(window);
     }
 }
 
-fn glide(window: &mut Window) {
-    const TIME: Duration = Duration::from_millis(180);
+fn keep_gliding(window: &mut Window) {
     window.on_next_frame(|window, cx| {
         let map = cx.default_global::<FocusMap>();
-        let Some(motion) = &map.glide else { return };
-        let t = (motion.start.elapsed().as_secs_f32() / TIME.as_secs_f32()).min(1.);
-        let eased = 1. - (1. - t).powi(3);
-        let y = motion.from + (motion.to - motion.from) * eased;
-        motion.scroll.set_offset(point(motion.scroll.offset().x, y));
-        if t >= 1. {
-            map.glide = None;
-        } else {
-            glide(window);
+        map.glides.retain(|glide| {
+            let done = glide.motion.since(glide.start);
+            glide.scroll.set_offset(glide.from + (glide.to - glide.from) * done);
+            done < 1.
+        });
+        if !map.glides.is_empty() {
+            keep_gliding(window);
         }
         window.refresh();
     });

@@ -43,7 +43,7 @@ jobs:
         run: app\package.ps1
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/savebridge-*-windows-x64.zip
+          path: dist/Savebridge-*-windows-x64.zip
           archive: false
           if-no-files-found: error
 
@@ -62,9 +62,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: savebridge-*-windows-x64.zip
+          pattern: Savebridge-*-windows-x64.zip
           merge-multiple: true
           skip-decompress: true
       - name: Make the release
         # Fails if the version in app/Cargo.toml is not the one in the tag.
-        run: gh release create "$TAG" "savebridge-${TAG#v}-windows-x64.zip" --draft --verify-tag --title "savebridge ${TAG#v}" --generate-notes
+        run: gh release create "$TAG" "Savebridge-${TAG#v}-windows-x64.zip" --draft --verify-tag --title "Savebridge ${TAG#v}" --generate-notes

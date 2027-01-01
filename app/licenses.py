@@ -72,7 +72,7 @@ def main() -> None:
         for text in texts(package):
             users.setdefault(text, []).append(f'{package["name"]} {package["version"]}')
     line = '=' * 80
-    out = ['The savebridge app is built with these open source libraries.\n']
+    out = ['The Savebridge app is built with these open source libraries.\n']
     out += [f'  {p["name"]} {p["version"]}, {p["license"]}, {p["repository"] or "crates.io"}' for p in found]
     for text, names in users.items():
         out += ['', line, *names, line, '', text]

@@ -2,19 +2,20 @@
 
 mod dialog;
 
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, rc::Rc, time::Instant};
 
 use gpui::{
-    AnyView, App, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, FontWeight, Global,
-    IntoElement, KeyBinding, MouseButton, NavigationDirection, ObjectFit, ParentElement, Pixels, Role, SharedString,
-    Stateful, Styled, Subscription, WeakEntity, Window, WindowControlArea, actions, anchored, deferred, div, img,
-    prelude::*, px, rgb, size,
+    AnyView, App, ClickEvent, Context, Div, ElementId, Entity, EntityId, FocusHandle, FontWeight, Global, IntoElement,
+    KeyBinding, MouseButton, NavigationDirection, ObjectFit, ParentElement, Pixels, Role, SharedString, Stateful,
+    Styled, Subscription, WeakEntity, Window, WindowControlArea, actions, anchored, deferred, div, img, prelude::*, px,
+    rgb, size,
 };
 
 use crate::{
     controls::{self, Button, InputEvent, TextInput, art, dock_background, focus_target, icon, label, soft, tip},
     focus::{self, Direction},
-    gamepad,
+    gamepad, logo,
+    motion::{self, Slide, between},
     pages::{
         Page, backups::BackupsPage, community::CommunityPage, game::{GamePage, GameTab}, home::HomePage,
         library::LibraryPage, profile::ProfilePage, settings::SettingsPage,
@@ -79,12 +80,15 @@ impl Section {
         }
     }
 
-    fn icon(self) -> char {
+    fn icon(self, selected: bool) -> char {
         match self {
+            Self::Home if selected => icon::HOME_FILLED,
             Self::Home => icon::HOME,
+            Self::Library if selected => icon::LIBRARY_FILLED,
             Self::Library => icon::LIBRARY,
             Self::Community => icon::PEOPLE,
             Self::Backups => icon::HISTORY,
+            Self::Profile if selected => icon::CONTACT_FILLED,
             Self::Profile => icon::CONTACT,
             Self::Settings => icon::SETTINGS,
         }
@@ -116,15 +120,41 @@ impl Open {
     }
 }
 
-/// How much room the dock takes, so that pages can start beside it.
-#[derive(Default)]
-struct DockOpen(bool);
-impl Global for DockOpen {}
+/// The dock shows names beside its icons while it is open. Pages start next to it and move along.
+struct Dock {
+    slide: Slide,
+    /// How far it is open in the frame that is being drawn.
+    open: f32,
+}
+impl Global for Dock {}
+
+fn with_dock(cx: &App, closed: Pixels, open: Pixels) -> Pixels {
+    px(between(closed.into(), open.into(), cx.try_global::<Dock>().map_or(0., |dock| dock.open)))
+}
+
+/// On both sides of a page's content.
+pub fn page_margin(cx: &App) -> Pixels {
+    with_dock(cx, theme::PAGE_MARGIN, theme::PAGE_MARGIN_OPEN)
+}
 
 /// The left edge of a page's content.
 pub fn page_left(cx: &App) -> Pixels {
-    let open = cx.try_global::<DockOpen>().is_some_and(|dock| dock.0);
-    theme::DOCK_LEFT + if open { theme::DOCK_WIDTH_OPEN } else { theme::DOCK_WIDTH } + theme::PAGE_GAP
+    theme::DOCK_LEFT + with_dock(cx, theme::DOCK_WIDTH, theme::DOCK_WIDTH_OPEN) + page_margin(cx)
+}
+
+pub fn content_width(window: &Window, cx: &App) -> Pixels {
+    window.viewport_size().width - page_left(cx) - page_margin(cx)
+}
+
+/// The page that is fading out, and how much of it still shows.
+#[derive(Default)]
+struct Fading(Option<(EntityId, f32)>);
+impl Global for Fading {}
+
+/// How much of the page shows that is being drawn.
+pub fn page_opacity(window: &Window, cx: &App) -> f32 {
+    let fading = cx.try_global::<Fading>().and_then(|fading| fading.0);
+    fading.filter(|(page, _)| *page == window.current_view()).map_or(1., |(_, shown)| shown)
 }
 
 struct Current(WeakEntity<Shell>);
@@ -146,6 +176,27 @@ pub fn open_game(id: SharedString, tab: GameTab, window: &Window, cx: &mut App) 
     later(window, cx, move |shell, window, cx| shell.go_to_game(id, tab, window, cx));
 }
 
+/// Opens the library with the newest saves first.
+pub fn open_recent(window: &Window, cx: &mut App) {
+    later(window, cx, |shell, window, cx| {
+        shell.library_page.update(cx, LibraryPage::show_recent);
+        shell.go_to(Section::Library, window, cx);
+    });
+}
+
+pub fn close_settings(window: &Window, cx: &mut App) {
+    later(window, cx, Shell::close_settings);
+}
+
+/// The settings open over the page that is on screen.
+struct Overlay {
+    page: Entity<SettingsPage>,
+    slide: Slide,
+    focus: FocusHandle,
+    /// Gets focus back when they close.
+    before: Option<FocusHandle>,
+}
+
 pub struct Shell {
     focus: FocusHandle,
     library: Entity<Library>,
@@ -155,6 +206,9 @@ pub struct Shell {
     sections: HashMap<Section, Open>,
     /// The last one is on screen.
     history: Vec<Open>,
+    /// The page that fades out while another one appears, and since when.
+    leaving: Option<(Open, Instant)>,
+    settings: Overlay,
     /// Put focus on the page's first control as soon as there is one.
     settling: bool,
     search: Entity<TextInput>,
@@ -166,15 +220,23 @@ pub struct Shell {
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.set_global(Current(cx.weak_entity()));
-        cx.set_global(DockOpen(false));
+        cx.set_global(Dock { slide: Slide::closed(motion::DOCK), open: 0. });
+        motion::follow_windows(cx);
         let (library, xbox) = (Library::shared(cx), XboxLive::shared(cx));
         let search = cx.new(|cx| TextInput::new("Search games", "Search games", cx).pill(icon::SEARCH));
         let subscriptions = vec![
             cx.observe(&library, |_, _, cx| cx.notify()),
             cx.observe(&xbox, |_, _, cx| cx.notify()),
             cx.observe_global::<Settings>(|_, cx| cx.notify()),
+            cx.observe_window_activation(window, |_, _, cx| motion::follow_windows(cx)),
             cx.subscribe_in(&search, window, |shell, _, event, window, cx| shell.search_event(event, window, cx)),
         ];
+        let settings = Overlay {
+            page: cx.new(SettingsPage::new),
+            slide: Slide::closed(motion::PANEL),
+            focus: cx.focus_handle(),
+            before: None,
+        };
         let mut shell = Self {
             focus: cx.focus_handle(),
             library,
@@ -182,6 +244,8 @@ impl Shell {
             library_page: cx.new(LibraryPage::new),
             sections: HashMap::new(),
             history: Vec::new(),
+            leaving: None,
+            settings,
             settling: false,
             search,
             search_area: cx.focus_handle(),
@@ -205,15 +269,37 @@ impl Shell {
             Section::Community => Open::new(route, &cx.new(CommunityPage::new)),
             Section::Backups => Open::new(route, &cx.new(BackupsPage::new)),
             Section::Profile => Open::new(route, &cx.new(ProfilePage::new)),
-            Section::Settings => Open::new(route, &cx.new(SettingsPage::new)),
+            Section::Settings => Open::new(route, &self.settings.page),
         };
         self.sections.insert(section, open.clone());
         open
     }
 
     fn go_to(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) {
-        let page = self.section(section, cx);
-        self.push(page, window, cx);
+        if section == Section::Settings {
+            self.open_settings(window, cx);
+        } else {
+            let page = self.section(section, cx);
+            self.push(page, window, cx);
+        }
+    }
+
+    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.settings.slide.is_open() {
+            self.settings.slide.set(true, cx);
+            self.settings.before = window.focused(cx);
+            window.focus(&self.settings.focus, cx);
+            self.settling = true;
+            cx.notify();
+        }
+    }
+
+    fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.slide.is_open() {
+            self.settings.slide.set(false, cx);
+            window.focus(&self.settings.before.take().unwrap_or(self.focus.clone()), cx);
+            cx.notify();
+        }
     }
 
     fn go_to_game(&mut self, id: SharedString, tab: GameTab, window: &mut Window, cx: &mut Context<Self>) {
@@ -223,11 +309,14 @@ impl Shell {
 
     fn push(&mut self, page: Open, window: &mut Window, cx: &mut Context<Self>) {
         const LONGEST: usize = 30;
+        self.close_settings(window, cx);
         if let Some(current) = self.history.last_mut() {
             if current.route == page.route {
                 return;
             }
             current.focus = window.focused(cx).filter(|focused| self.focus.contains(focused, window));
+            let current = current.clone();
+            self.leave(current, cx);
         }
         self.history.push(page);
         if self.history.len() > LONGEST {
@@ -244,12 +333,25 @@ impl Shell {
             return;
         }
         if let Some(page) = self.history.pop() {
-            self.closed(page, cx);
+            self.leave(page, cx);
         }
         let focus = self.history.last_mut().and_then(|page| page.focus.take());
         self.settling = focus.is_none();
         window.focus(&focus.unwrap_or(self.focus.clone()), cx);
         cx.notify();
+    }
+
+    /// Lets a page fade out. One that was still doing so is gone at once.
+    fn leave(&mut self, page: Open, cx: &mut Context<Self>) {
+        let before = self.leaving.replace((page, Instant::now()));
+        self.left(before.map(|(page, _)| page), cx);
+    }
+
+    /// After a page has faded out.
+    fn left(&mut self, page: Option<Open>, cx: &mut Context<Self>) {
+        if let Some(page) = page.filter(|page| !self.history.iter().any(|open| open.view == page.view)) {
+            self.closed(page, cx);
+        }
     }
 
     fn closed(&mut self, page: Open, cx: &mut Context<Self>) {
@@ -260,6 +362,9 @@ impl Shell {
 
     /// The section that the dock marks: a game belongs to the page it was opened from.
     fn current_section(&self) -> Section {
+        if self.settings.slide.is_open() {
+            return Section::Settings;
+        }
         let sections = self.history.iter().rev().filter_map(|page| match page.route {
             Route::Section(section) => Some(section),
             Route::Game(_) => None,
@@ -274,7 +379,7 @@ impl Shell {
 
     /// A controller needs a control to start from. Lists come later than their page, so wait for one.
     fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.settling || self.asked.is_some() {
+        if !self.settling || self.asking() {
             return;
         }
         if focus::has_start(window, cx) {
@@ -306,10 +411,12 @@ impl Shell {
         }
     }
 
-    /// Like on a console: closes the dialog, leaves the search field, or goes back a page.
+    /// Like on a console: closes the dialog or the settings, leaves the search field, or goes back a page.
     fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
-        if self.asked.is_some() {
+        if self.asking() {
             self.answer(false, window, cx);
+        } else if self.settings.slide.is_open() {
+            self.close_settings(window, cx);
         } else if self.search_area.contains_focused(window, cx) {
             window.focus(&self.focus, cx);
             self.settling = true;
@@ -352,7 +459,7 @@ impl Shell {
             .iter()
             .filter(|game| game.info.name.to_lowercase().contains(&text))
             .take(MOST)
-            .map(|game| (game.info.id.clone(), game.info.name.clone(), game.cover().map(str::to_string)))
+            .map(|game| (game.info.id.clone(), game.info.name.clone(), game.meta.square().map(str::to_string)))
             .collect();
         let mut list = div()
             .id("suggestions")
@@ -361,18 +468,19 @@ impl Shell {
             .occlude()
             .flex()
             .flex_col()
-            .w(px(420.))
-            .p(px(6.))
-            .rounded(px(12.))
-            .bg(rgb(theme::ROW))
+            .w(px(400.))
+            .p_2()
+            .rounded(theme::RADIUS)
+            .bg(rgb(theme::POPUP))
             .border_1()
-            .border_color(theme::white(0.1))
+            .border_color(theme::white(0.06))
             .shadow(theme::raised());
         if found.is_empty() {
-            list = list.child(soft("No game with that name").px_3().py_2());
+            list = list.child(soft("No game with that name").px_2().py_2());
         }
         for (index, (id, name, cover)) in found.into_iter().enumerate() {
-            let picture = div().flex_none().w(px(32.)).h(px(48.)).rounded(px(4.)).bg(rgb(theme::TILE));
+            let side = px(40.);
+            let picture = div().flex_none().size(side).rounded(px(4.)).bg(rgb(theme::TILE));
             let item = div()
                 .id(("suggestion", index))
                 .role(Role::ListBoxOption)
@@ -381,12 +489,10 @@ impl Shell {
                 .items_center()
                 .gap_3()
                 .p_2()
-                .rounded(px(7.))
+                .rounded(px(4.))
                 .cursor_pointer()
                 .hover(|style| style.bg(theme::white(0.08)))
-                .child(picture.children(
-                    art(cover.as_deref(), size(px(32.), px(48.)), ObjectFit::Cover).map(|art| art.rounded(px(4.))),
-                ))
+                .child(picture.children(art(cover.as_deref(), size(side, side)).map(|art| art.rounded(px(4.)))))
                 .child(name)
                 .on_click(cx.listener(move |shell, _: &ClickEvent, window, cx| {
                     shell.search.update(cx, |search, cx| search.clear(window, cx));
@@ -397,8 +503,12 @@ impl Shell {
         }
         Some(
             div().absolute().left_0().top_full().child(
-                deferred(anchored().snap_to_window_with_margin(px(8.)).child(div().pt(px(6.)).child(list)))
-                    .with_priority(1),
+                deferred(
+                    anchored()
+                        .snap_to_window_with_margin(px(8.))
+                        .child(div().pt(px(6.)).child(motion::fade_in(list, "suggestions", motion::PANEL))),
+                )
+                .with_priority(1),
             ),
         )
     }
@@ -406,7 +516,7 @@ impl Shell {
     // ---- title bar ---------------------------------------------------------------------------
 
     fn title_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let dock_open = cx.global::<DockOpen>().0;
+        let dock_open = cx.global::<Dock>().slide.is_open();
         let profile = self.xbox.read(cx).profile();
         let name = profile.map_or("Sign in to Xbox".into(), |profile| profile.gamertag.clone());
         let picture = profile.and_then(|profile| profile.picture.clone());
@@ -423,7 +533,7 @@ impl Shell {
             .bg(rgb(theme::CONTROL))
             .cursor_pointer()
             .occlude()
-            .map(|avatar| match art(picture.as_deref(), size(px(32.), px(32.)), ObjectFit::Cover) {
+            .map(|avatar| match art(picture.as_deref(), size(px(32.), px(32.))) {
                 Some(art) => avatar.child(art.rounded_full()),
                 None => avatar.child(icon(icon::CONTACT)),
             })
@@ -431,18 +541,29 @@ impl Shell {
         let back = Button::new("back")
             .icon(icon::BACK)
             .name("Back")
+            .height(36.)
+            .icon_size(20.)
             .quiet()
-            .round()
             .disabled(self.history.len() < 2)
             .on_click(cx.listener(|shell, _, window, cx| shell.go_back(window, cx)));
         let pane = Button::new("dock size")
             .icon(if dock_open { icon::CLOSE_PANE } else { icon::OPEN_PANE })
             .name(if dock_open { "Hide names" } else { "Show names" })
-            .quiet()
+            .height(34.)
+            .icon_size(20.)
+            .soft()
             .on_click(cx.listener(move |_, _, _, cx| {
-                cx.set_global(DockOpen(!dock_open));
+                let mut slide = cx.global::<Dock>().slide;
+                slide.set(!dock_open, cx);
+                cx.global_mut::<Dock>().slide = slide;
                 cx.notify();
             }));
+        let mark = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(34.))
+            .child(logo::white(px(20.33), window));
         let side = || div().flex().flex_1().items_center();
         div()
             .absolute()
@@ -453,29 +574,30 @@ impl Shell {
             .flex()
             .items_center()
             .child(div().absolute().inset_0().window_control_area(WindowControlArea::Drag))
-            .child(
-                side()
-                    .child(div().flex().w(px(66.)).ml(theme::DOCK_LEFT).justify_center().child(
-                        img(crate::icon_image()).size(px(24.)),
-                    ))
-                    .child(div().occlude().child(pane))
-                    .child(div().flex_1())
-                    .child(div().occlude().mr_2().child(back)),
-            )
+            // Both sides must be equally wide, or the middle isn't in the middle: no padding here.
+            .child(side().child(div().w(px(32.))).child(mark).child(div().w(px(8.))).child(div().occlude().child(pane)))
             .child(
                 div()
-                    .track_focus(&self.search_area)
-                    .relative()
-                    .w(px(320.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_3()
                     .occlude()
-                    .child(self.search.clone())
-                    .children(self.suggestions(window, cx)),
+                    .child(back)
+                    .child(
+                        div()
+                            .track_focus(&self.search_area)
+                            .relative()
+                            .w(px(320.))
+                            .child(self.search.clone())
+                            .children(self.suggestions(window, cx)),
+                    ),
             )
             .child(
                 side()
                     .justify_end()
                     .child(focus_target(avatar, "avatar", window, cx))
-                    .child(div().w_px().h(px(20.)).mx_6().bg(theme::white(0.1)))
+                    .child(div().w_px().h(px(20.)).mx(px(23.)).bg(theme::white(0.1)))
                     .child(div().w(CAPTION_BUTTON * 3.)),
             )
     }
@@ -483,16 +605,18 @@ impl Shell {
     // ---- dock ----------------------------------------------------------------------------------
 
     fn dock_item(&self, section: Section, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let open = cx.global::<DockOpen>().0;
-        let selected = section == self.current_section();
-        // On a page that was opened from this one, a screen reader can still go back to it.
-        let here = self.history.last().is_some_and(|page| page.route == Route::Section(section));
+        let open = cx.global::<Dock>().open;
+        // On a game's page none of them is, and every one leads back to its own.
+        let selected = match self.settings.slide.is_open() {
+            true => section == Section::Settings,
+            false => self.history.last().is_some_and(|page| page.route == Route::Section(section)),
+        };
         let name = section.name();
         let item = div()
             .id(ElementId::Name(name.into()))
             .role(Role::Tab)
             .aria_label(name)
-            .aria_selected(here)
+            .aria_selected(selected)
             .flex()
             .flex_none()
             .items_center()
@@ -503,9 +627,24 @@ impl Shell {
                 true => item.bg(rgb(theme::SELECTED)),
                 false => item.hover(|style| style.bg(theme::white(0.04))),
             })
-            .child(div().flex().flex_none().w(px(54.)).justify_center().child(icon(section.icon()).text_size(px(18.))))
-            .map(|item| match open {
-                true => item.child(div().pr_4().whitespace_nowrap().font_weight(FontWeight::SEMIBOLD).child(name)),
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .w(px(54.))
+                    .justify_center()
+                    .child(icon(section.icon(selected)).text_size(px(18.))),
+            )
+            .map(|item| match open > 0. {
+                true => item.overflow_hidden().child(
+                    div()
+                        .opacity(open)
+                        .whitespace_nowrap()
+                        .text_size(px(16.))
+                        .line_height(px(24.))
+                        .when(selected, |name| name.font_weight(FontWeight::SEMIBOLD))
+                        .child(name),
+                ),
                 false => item.tooltip(tip(name)),
             })
             .on_click(cx.listener(move |shell, _: &ClickEvent, window, cx| shell.go_to(section, window, cx)));
@@ -518,7 +657,8 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .p(px(6.))
+                .px(px(6.))
+                .py(px(7.))
                 .rounded(theme::RADIUS_LARGE)
                 .bg(dock_background())
                 .border_1()
@@ -538,7 +678,7 @@ impl Shell {
             .left(theme::DOCK_LEFT)
             .top(theme::TITLE_BAR + px(16.))
             .bottom(px(16.))
-            .w(if cx.global::<DockOpen>().0 { theme::DOCK_WIDTH_OPEN } else { theme::DOCK_WIDTH })
+            .w(with_dock(cx, theme::DOCK_WIDTH, theme::DOCK_WIDTH_OPEN))
             .flex()
             .flex_col()
             .justify_between()
@@ -546,8 +686,47 @@ impl Shell {
             .child(group().children(bottom))
     }
 
-    /// What the controller's buttons do, while one is connected.
-    fn hints(&self) -> impl IntoElement + use<> {
+    // ---- what is over the page -----------------------------------------------------------------
+
+    /// The settings in the middle of the window, over the page that dims behind them.
+    fn settings_panel(&self, shown: f32, window: &Window) -> Div {
+        let room = window.viewport_size();
+        let open = self.settings.slide.is_open();
+        let panel = div()
+            .id("settings")
+            .role(Role::Dialog)
+            .aria_label("Settings")
+            .track_focus(&self.settings.focus)
+            .w((room.width - px(80.)).min(px(1200.)))
+            .h((room.height - px(120.)).min(px(760.)))
+            .rounded(theme::RADIUS_LARGE)
+            .overflow_hidden()
+            .bg(rgb(theme::PANEL))
+            .border_1()
+            .border_color(theme::white(0.08))
+            .shadow(theme::raised())
+            .when(open, |panel| panel.child(focus::trap(&self.settings.focus)))
+            .child(self.settings.page.clone());
+        let over = div()
+            .absolute()
+            .inset_0()
+            .opacity(shown)
+            .bg(theme::scrim())
+            .flex()
+            .items_center()
+            .justify_center()
+            .pt(px(10.));
+        match open {
+            true => over
+                .occlude()
+                .child(div().absolute().top_0().left_0().right_0().h(theme::TITLE_BAR).window_control_area(WindowControlArea::Drag))
+                .child(panel),
+            false => over.child(focus::silent(panel)),
+        }
+    }
+
+    /// What the controller's buttons do, while it is used.
+    fn hints(&self, cx: &App) -> impl IntoElement + use<> {
         let hint = |key: Div, text: &'static str| div().flex().items_center().gap_2().child(key).child(label(text));
         let round = |letter: &'static str, color: u32| {
             div()
@@ -577,7 +756,7 @@ impl Shell {
         div()
             .absolute()
             .bottom(px(16.))
-            .right(theme::PAGE_RIGHT)
+            .right(page_margin(cx))
             .flex()
             .items_center()
             .gap_5()
@@ -634,8 +813,28 @@ impl Render for Shell {
         if self.settling {
             cx.on_next_frame(window, |shell, window, cx| shell.settle(window, cx));
         }
+        cx.global_mut::<Dock>().open = cx.global::<Dock>().slide.draw(window);
+        let arrived = match &self.leaving {
+            Some((_, since)) if !cx.reduce_motion() => motion::PAGE.since(*since),
+            _ => 1.,
+        };
+        if arrived >= 1. {
+            let left = self.leaving.take();
+            self.left(left.map(|(page, _)| page), cx);
+        } else {
+            window.request_animation_frame();
+        }
+        cx.default_global::<Fading>().0 = self.leaving.as_ref().map(|(page, _)| (page.view.entity_id(), 1. - arrived));
+        let leaving = self.leaving.as_ref().map(|(page, _)| {
+            focus::silent(div().absolute().inset_0().opacity(1. - arrived).child(page.view.clone()))
+        });
+        let settings = self.settings.slide.draw(window);
+        let question = self.asked.as_ref().map_or(0., |asked| asked.strength(window));
+        if question == 0. && !self.asking() {
+            self.asked = None;
+        }
         let page = self.history.last().map(|page| page.view.clone());
-        let hints = cx.global::<gamepad::Connected>().0 && cx.global::<Settings>().controller_hints;
+        let hints = cx.global::<gamepad::Pads>().used && cx.global::<Settings>().controller_hints;
         div()
             .id("app")
             .key_context("App")
@@ -659,25 +858,27 @@ impl Render for Shell {
             .on_action(cx.listener(Self::back))
             .on_action(cx.listener(Self::refresh))
             .on_action(cx.listener(|shell, _: &Search, window, cx| {
-                if shell.asked.is_none() {
+                if !shell.asking() {
+                    shell.close_settings(window, cx);
                     window.focus(&shell.search.read(cx).handle().clone(), cx);
                 }
             }))
             .on_action(cx.listener(|shell, _: &OpenSettings, window, cx| {
-                if shell.asked.is_none() {
+                if !shell.asking() {
                     shell.go_to(Section::Settings, window, cx);
                 }
             }))
             .on_action(cx.listener(|shell, _: &NextSection, window, cx| {
-                if shell.asked.is_none() {
+                if !shell.asking() {
                     shell.switch_section(1, window, cx);
                 }
             }))
             .on_action(cx.listener(|shell, _: &PreviousSection, window, cx| {
-                if shell.asked.is_none() {
+                if !shell.asking() {
                     shell.switch_section(Section::ALL.len() - 1, window, cx);
                 }
             }))
+            .on_mouse_move(|event, window, cx| gamepad::pointer_at(event.position, window, cx))
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
                 cx.listener(|shell, _, window, cx| shell.back(&Back, window, cx)),
@@ -691,11 +892,13 @@ impl Render for Shell {
                     .h_full()
                     .object_fit(ObjectFit::Fill),
             )
-            .children(page.map(|page| div().absolute().inset_0().child(page)))
+            .children(leaving)
+            .children(page.map(|page| div().absolute().inset_0().occlude().opacity(arrived).child(page)))
             .child(self.dock(window, cx))
             .child(self.title_bar(window, cx))
-            .when(hints, |app| app.child(self.hints()))
-            .children(self.asked.as_ref().map(|asked| self.dialog(asked, cx)))
+            .when(hints, |app| app.child(self.hints(cx)))
+            .when(settings > 0. || self.settings.slide.is_open(), |app| app.child(self.settings_panel(settings, window)))
+            .children(self.asked.as_ref().map(|asked| self.dialog(asked, question, cx)))
             .child(caption_buttons(window))
     }
 }

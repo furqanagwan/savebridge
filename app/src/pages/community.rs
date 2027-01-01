@@ -4,9 +4,10 @@ use gpui::{
     AnyElement, ClickEvent, Context, ElementId, Entity, IntoElement, ParentElement, Role, Styled, Window, div, prelude::*, px, rgb,
 };
 
-use super::{Loaded, Page, empty, frame, game::GameTab, thumbnail};
+use super::{Loaded, Page, empty, frame, game::GameTab, games::thumbnail, intro};
 use crate::{
-    controls::{Button, Notice, NoticeBar, Scroller, Tabs, busy, caption, chip, focus_target, heading, icon, row, soft, strong},
+    controls::{Button, Notice, NoticeBar, Scroller, Tabs, caption, chip, focus_target, icon, placeholder_rows, row, soft, strong},
+    motion,
     services::{
         cli,
         library::Library,
@@ -16,7 +17,7 @@ use crate::{
     theme::{self, icon},
 };
 
-pub const HOW_TO_SHARE: &str = "https://github.com/furqanagwan/savebridge/blob/main/saves/README.md";
+pub const HOW_TO_SHARE: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/blob/main/saves/README.md");
 
 pub struct CommunityPage {
     library: Entity<Library>,
@@ -40,7 +41,7 @@ impl CommunityPage {
     }
 
     fn save(&self, save: &CommunitySave, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let picture = self.library.read(cx).find(&save.game).and_then(|game| game.meta.header.clone());
+        let picture = self.library.read(cx).find(&save.game).and_then(|game| game.meta.wide().map(str::to_string));
         let id = ElementId::Name(format!("save {}", save.id).into());
         let game = save.game.clone();
         let entry = row()
@@ -48,7 +49,7 @@ impl CommunityPage {
             .role(Role::Link)
             .aria_label(format!("{}: {}", save.game_name, save.title))
             .cursor_pointer()
-            .hover(|style| style.bg(rgb(theme::ROW_HOVER)))
+            .hover(|style| style.bg(theme::white(0.13)))
             .child(thumbnail(picture.as_deref()))
             .child(description(save, true).flex_1().min_w_0())
             .child(icon(icon::NEXT).text_size(px(12.)))
@@ -123,28 +124,17 @@ impl Render for CommunityPage {
                 );
             }
         }
+        let text = "Saves that players shared, with who made them, the game version and where they were tested. Each one \
+                    was scanned for malware before it got here. Pick one to import it.";
         let content = div()
-            .gap_5()
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .justify_between()
-                    .gap_8()
-                    .child(
-                        div().flex().flex_col().gap_2().max_w(px(760.)).child(heading("Community saves")).child(soft(
-                            "Saves that players shared, with who made them, the game version and where they were \
-                             tested. Pick one to import it.",
-                        )),
-                    )
-                    .child(share_button("share a save")),
-            )
-            .child(div().flex().child(platforms))
+            .gap_6()
+            .child(intro("Community saves", text, share_button("share a save")))
+            .child(div().flex().child(platforms.bar()))
             .children(self.saves.error.clone().map(|error| {
                 NoticeBar::new("community error", Notice::error("Couldn't load community saves", error))
             }))
-            .when(self.saves.busy() && self.saves.value.is_none(), |content| content.child(busy("Loading…")))
-            .child(div().flex().flex_col().gap_2().children(list));
-        frame(&self.scroller, content, cx)
+            .when(self.saves.busy() && self.saves.value.is_none(), |content| content.child(placeholder_rows(4, px(110.))))
+            .child(motion::fade_in(div().flex().flex_col().gap_2().children(list), ("saves", self.platform), motion::PICTURE));
+        frame(&self.scroller, px(80.), content, cx)
     }
 }

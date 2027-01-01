@@ -6,14 +6,18 @@ mod tabs;
 use std::{cmp::Ordering, collections::BTreeSet, path::PathBuf};
 
 use gpui::{
-    App, AppContext, AsyncApp, Context, Entity, IntoElement, ObjectFit, ParentElement, Pixels, SharedString, Styled, Task,
-    WeakEntity, Window, div, linear_color_stop, linear_gradient, prelude::*, px, size,
+    App, AppContext, AsyncApp, Context, Div, Entity, IntoElement, ParentElement, Pixels, SharedString, Styled, Task,
+    WeakEntity, Window, div, prelude::*, px, rgb, size,
 };
 use serde::de::DeserializeOwned;
 
 use super::{Loaded, Page, frame};
 use crate::{
-    controls::{Button, MenuButton, Notice, NoticeBar, Scroller, Tabs, TextInput, art, busy, chip, heading, soft},
+    controls::{
+        Button, MenuButton, Notice, NoticeBar, Scroller, Tabs, TextInput, art, body, busy, caption, chip, display,
+        icon as glyph, soft, strong,
+    },
+    motion,
     services::{
         cli, desktop,
         library::{Game, Library},
@@ -21,8 +25,15 @@ use crate::{
         models::{Accounts, Backup, CommunitySave, Listing, Readiness, SaveInfo, Status, Store},
         xbox_live::{Achievement, Title, XboxLive},
     },
+    shell::content_width,
     theme::{self, icon},
 };
+
+/// Where the buttons at the top of the page are in the window.
+const BUTTONS: Pixels = px(440.67);
+/// The card at the right, and how wide a page must be to have room for it.
+const CARD_WIDTH: Pixels = px(270.);
+const ROOM_FOR_CARD: Pixels = px(1000.);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum GameTab {
@@ -254,68 +265,68 @@ impl GamePage {
 
     // ---- the top of the page -------------------------------------------------------------
 
-    /// The game's artwork behind the title. It fades out while the page scrolls over it.
+    /// The game's artwork behind the title, and its colours behind the whole page.
+    /// The artwork fades out while the page scrolls over it.
     fn backdrop(&self, game: &Game, window: &Window) -> impl IntoElement + use<> {
-        const HEIGHT: Pixels = px(560.);
-        let width = window.viewport_size().width;
-        let scrolled = self.page.scrolled();
-        let strength = (1. - scrolled / px(360.)).clamp(0., 1.);
-        // Every layer fades on its own, so the shades stay until the picture is almost gone.
-        // Otherwise its edges would show through them.
-        let shade = (strength * 6.).min(1.);
-        let across = linear_gradient(
-            90.,
-            linear_color_stop(theme::background(0.95), 0.18),
-            linear_color_stop(theme::background(0.), 0.85),
-        );
-        let down = linear_gradient(
-            180.,
-            linear_color_stop(theme::background(0.), 0.3),
-            linear_color_stop(theme::background(1.), 1.),
-        );
+        let room = window.viewport_size();
+        // It begins at the top of the window, where the title bar hides a little of it.
+        let width = room.width * 0.795;
+        let height = width * (9. / 16.);
+        let strength = (1. - self.page.scrolled() / px(360.)).clamp(0., 1.);
+        let hero = game.meta.hero();
         div()
             .absolute()
-            .top_0()
+            .top(theme::TITLE_BAR)
             .left_0()
-            .w_full()
-            .h(HEIGHT)
-            .children(art(game.hero(), size(width, HEIGHT), ObjectFit::Cover).map(|art| {
-                div()
-                    .absolute()
-                    .inset_0()
-                    .child(div().size_full().opacity(strength).child(art))
-                    .child(div().absolute().inset_0().opacity(shade).bg(across))
-                    .child(div().absolute().inset_0().bottom(px(-1.)).opacity(shade).bg(down))
+            .right_0()
+            .bottom_0()
+            .overflow_hidden()
+            .children(art(hero, size(px(106.), px(60.))).map(|art| {
+                let art = art.colors(theme::BACKGROUND, 32, 42);
+                div().absolute().top_0().left_0().w(room.width).h(room.height - theme::TITLE_BAR).child(art)
+            }))
+            .children(art(hero, size(width, height)).map(|art| {
+                let place = div().absolute().top(-theme::TITLE_BAR).right(px(5.)).w(width).h(height);
+                place.opacity(strength).child(art.backdrop())
             }))
     }
 
-    fn header(&self, game: &Game, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn header(&self, game: &Game, window: &Window, cx: &mut Context<Self>) -> Div {
+        let wide = content_width(window, cx) >= ROOM_FOR_CARD;
+        let (size, line) = if wide { (72., 75.) } else { (52., 58.) };
         let status = game.info.status();
-        let color = match status {
-            Status::Verified => theme::GREEN,
-            Status::Partly | Status::Samples => theme::AMBER,
-        };
-        div()
+        let title = display(game.info.name.clone())
+            .max_w(px(if wide { 720. } else { 600. }))
+            .text_size(px(size))
+            .line_height(px(line));
+        let credits = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .when(!wide, |line| line.child(chip(status.text(), status_color(status))))
+            .child(body(game.credits()).text_color(rgb(theme::TEXT)).min_w_0().truncate());
+        let description = game.meta.description.clone();
+        let text = div()
             .flex()
             .flex_col()
-            .gap_4()
-            .pt(px(120.))
-            .child(heading(game.info.name.clone()).max_w(px(980.)).text_size(px(56.)).line_height(px(64.)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(chip(status.text(), color))
-                    .child(soft(game.credits()).min_w_0().truncate()),
-            )
-            .when(!game.meta.description.is_empty(), |header| {
-                header.child(soft(game.meta.description.clone()).max_w(px(600.)).line_clamp(3).text_ellipsis())
-            })
-            .child(self.buttons(game, cx))
+            .justify_end()
+            .min_h(BUTTONS - theme::TITLE_BAR)
+            .pb_6()
+            .child(title)
+            .child(credits.pt_3())
+            .when(!description.is_empty(), |text| {
+                text.child(soft(description).pt_2().max_w(px(600.)).line_clamp(2).text_ellipsis())
+            });
+        div()
+            .relative()
+            .flex()
+            .flex_col()
+            .child(text)
+            .child(self.buttons(game, cx).when(wide, |buttons| buttons.pr(CARD_WIDTH + px(8.))))
+            .when(wide, |header| header.child(status_card(game).absolute().right_0().bottom_0()))
     }
 
-    fn buttons(&self, game: &Game, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn buttons(&self, game: &Game, cx: &mut Context<Self>) -> Div {
         let idle = self.working.is_none();
         let ready = |target: Store| idle && self.readiness(target).is_some_and(|readiness| readiness.ready);
         let receives = |target: Store| idle && self.readiness(target).is_some_and(Readiness::target_ready);
@@ -333,7 +344,7 @@ impl GamePage {
                 .on_click(cx.listener(move |page, _, window, cx| page.copy(source, window, cx)));
             if source == newest { button.primary() } else { button }
         };
-        let mut imports = MenuButton::new("import", "Import a save").label("Import a save").icon(icon::DOWNLOAD).large();
+        let mut imports = MenuButton::new("import", "Import a save").label("Import a save").large();
         for target in [Store::Xbox, Store::Steam] {
             for (what, folder, glyph) in [("Folder", true, icon::FOLDER), ("ZIP or file", false, icon::FILE)] {
                 let page = cx.entity();
@@ -345,10 +356,7 @@ impl GamePage {
                 );
             }
         }
-        let mut to_console = MenuButton::new("playstation", "Copy to PlayStation")
-            .label("Copy to PlayStation")
-            .icon(icon::GAME)
-            .large();
+        let mut to_console = MenuButton::new("playstation", "Copy to PlayStation").label("Copy to PlayStation").large();
         for source in [Store::Steam, Store::Xbox] {
             for (what, folder, glyph) in [("folder", true, icon::FOLDER), ("ZIP", false, icon::FILE)] {
                 let page = cx.entity();
@@ -376,9 +384,8 @@ impl GamePage {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap_3()
-            .pt_2()
-            .when(!self.one_folder, |buttons| buttons.child(copy(Store::Steam, cx)).child(copy(Store::Xbox, cx)))
+            .gap_4()
+            .when(!self.one_folder, |buttons| buttons.child(copy(newest, cx)).child(copy(newest.other(), cx)))
             .child(imports.disabled(!idle))
             .when(game.info.consoles().is_some(), |buttons| buttons.child(to_console.disabled(!idle)))
             .child(more)
@@ -388,6 +395,60 @@ impl GamePage {
                 (true, None) => buttons,
             })
     }
+}
+
+fn status_color(status: Status) -> u32 {
+    match status {
+        Status::Verified => theme::GREEN,
+        Status::Partly | Status::Samples => theme::AMBER,
+    }
+}
+
+/// How far the game can be trusted to load what Savebridge writes.
+fn status_card(game: &Game) -> Div {
+    let status = game.info.status();
+    let sign = if status == Status::Verified { icon::CHECK } else { icon::WARNING };
+    let directions: Vec<&str> = [("steam-to-xbox", "Steam to Xbox"), ("xbox-to-steam", "Xbox to Steam")]
+        .into_iter()
+        .filter(|(direction, _)| game.info.verified.iter().any(|verified| verified == direction))
+        .map(|(_, name)| name)
+        .collect();
+    let text = match directions.is_empty() {
+        true => "No one has confirmed yet that the game loads a copied save.".to_string(),
+        false => directions.join(", "),
+    };
+    let consoles = game.info.consoles().map(|consoles| format!("New: saves from {consoles}"));
+    div()
+        .flex()
+        .gap_4()
+        .w(CARD_WIDTH)
+        .p_4()
+        .rounded(theme::RADIUS_LARGE)
+        .bg(theme::background(0.72))
+        .border_1()
+        .border_color(theme::white(0.08))
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .size(px(40.))
+                .rounded(theme::RADIUS)
+                .bg(rgb(status_color(status)))
+                .child(glyph(sign).text_size(px(20.))),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(strong(status.text()))
+                .child(caption(text))
+                .children(consoles.map(caption)),
+        )
 }
 
 /// Runs a converter command in the background and reads its JSON.
@@ -431,7 +492,7 @@ impl Render for GamePage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let games = self.library.read(cx).games.clone();
         let Some(game) = games.iter().find(|game| game.info.id == self.id) else {
-            return div().size_full().child(frame(&self.page, div().child(busy("Loading…")), cx));
+            return div().size_full().child(frame(&self.page, px(96.), div().child(busy("Loading…")), cx));
         };
         let tab = GameTab::ALL.iter().position(|tab| *tab == self.tab).unwrap_or(0);
         let tabs = Tabs::new(
@@ -449,7 +510,7 @@ impl Render for GamePage {
                 bar.action("Open folder", move |_, _, cx| desktop::open_folder(&folder, cx))
             })
         });
-        let body = match self.tab {
+        let under_tab = match self.tab {
             GameTab::Saves => self.saves_tab(game, window, cx).into_any_element(),
             GameTab::Community => self.community_tab(game, cx).into_any_element(),
             GameTab::Locations => self.locations_tab(game).into_any_element(),
@@ -457,13 +518,13 @@ impl Render for GamePage {
             GameTab::Backups => self.backups_tab(cx).into_any_element(),
         };
         let content = div()
-            .gap_5()
-            .child(self.header(game, cx))
-            .children(result)
-            .child(div().flex().justify_center().pt_4().child(tabs))
-            .child(body);
+            .child(self.header(game, window, cx))
+            .children(result.map(|result| div().pt_6().child(result)))
+            .child(div().flex().justify_center().pt(px(64.)).pb_8().child(tabs))
+            // What belongs to another tab fades in.
+            .child(motion::fade_in(div().child(under_tab), ("tab", tab), motion::PICTURE));
         div().relative().size_full().child(self.backdrop(game, window)).child(
-            div().absolute().inset_0().child(frame(&self.page, content, cx)),
+            div().absolute().inset_0().child(frame(&self.page, theme::TITLE_BAR, content, cx)),
         )
     }
 }

@@ -119,7 +119,7 @@ locally, but the app gets stuck on "Synchronizing" forever.
   Onimusha), the upload waits until the process is ended in Task Manager.
 - If the Xbox app reports a conflict, keep the copy on this PC.
 
-Restoring a backup follows the same rules: savebridge writes the backed-up
+Restoring a backup follows the same rules: Savebridge writes the backed-up
 saves back as new versions instead of unzipping old files over new ones, which
 would bring back stale ETags.
 
@@ -170,7 +170,7 @@ A downloaded "100% save" often lacks state that the game keeps elsewhere:
 | MOUSE: P.I. For Hire | `profile.rsf` | Continue pointer, achievement counters, collection progress |
 | CONTROL | `preferences` | Continue pointer |
 
-savebridge merges these so the target keeps its own settings and counters and
+Savebridge merges these so the target keeps its own settings and counters and
 takes only what the imported save needs (the Continue pointer, unlock tags).
 
 ## 8. Achievements: title-managed and event-based
@@ -222,7 +222,7 @@ as XboxAuthNet does it):
 | Achievements of one title | `achievements.xboxlive.com/users/xuid(<xuid>)/achievements?titleId=<id>&maxItems=1000` |
 
 XAU's default route instead reads the token out of the running Xbox app's
-memory; savebridge doesn't do that. It also never writes achievements.
+memory; Savebridge doesn't do that. It also never writes achievements.
 
 ## 10. Capcom RE Engine (DSSS) encryption
 
@@ -256,7 +256,7 @@ Recovering an unknown ID: the first 64 bytes of every slice header are a fixed
 value, so the masked copy in the file reveals the first 8 bytes of the ID's
 SplitMix64 stream. Testing one ID costs 24 SplitMix64 steps; all 2^32 take
 about 6 seconds on a desktop CPU in native code (`native/dsss_find.c`), and
-would take days in pure Python. savebridge therefore:
+would take days in pure Python. Savebridge therefore:
 
 1. tries IDs it already knows (the Steam folder the file came from, Steam
    accounts on this PC, IDs found before, kept locally in
@@ -301,7 +301,7 @@ DSSS encryption.
 - **PlayStation 3**: a save folder holds `PARAM.SFO` (metadata), `PARAM.PFD`
   (per-file keys and hashes) and the game's files, encrypted with AES using a
   per-game secure file ID. Decrypting needs that ID (the Apollo tools keep a
-  database of them); the open-source implementations are GPL, so savebridge
+  database of them); the open-source implementations are GPL, so Savebridge
   would need its own from the format documentation.
 - **PlayStation 4 / 5**: saves are mounted from encrypted images whose keys
   never leave the console. Only exports already decrypted on a jailbroken
@@ -327,7 +327,7 @@ Exporting to PlayStation fills saves the console already made, in a copy of the
 export. A console save has limited room, `SAVEDATA_BLOCKS` in `param.sfo`.
 
 **Layouts.** All come from other people's documentation of real console saves.
-None has been confirmed in game by savebridge yet.
+None has been confirmed in game by Savebridge yet.
 
 | Game | On PlayStation | Source |
 |---|---|---|
@@ -395,7 +395,7 @@ use Xbox cloud saves.
 | `SaveSlot_<N>.sav` | profile N+1 on the title screen (N = 0, 1, 2) |
 | `SaveSlot_<N>.sav.bak` | the game's previous copy of that profile |
 
-A save doesn't record its slot, so it can go into any profile. savebridge
+A save doesn't record its slot, so it can go into any profile. Savebridge
 writes the `.bak` with the same bytes so the game can't fall back to an older
 save. Each save lists the achievements it has awarded (`AwardedAchievements`);
 the list is kept as it is, and achievements still unlocked on Xbox after
@@ -551,7 +551,7 @@ length; 0x158 bytes each) followed by fixed-size slots:
   zlib-compressed (u32 compressed size at 16, the stream at 32) and the blob is
   padded to 16 MiB.
 - The launcher keeps its own save (`MareSaveData/SAVE0.DAT`, Steam
-  `KH1.5+2.5_system_WW.png`) and `config1525.dat`; savebridge leaves both alone.
+  `KH1.5+2.5_system_WW.png`) and `config1525.dat`; Savebridge leaves both alone.
 
 Re-encoding the Xbox version's own saves reproduces the Re:CoM and KH II blobs
 byte for byte (KH Final Mix after recompression: the same archive). Steam
@@ -576,7 +576,7 @@ one ciphertext block repeats about 590,000 times.
 The key is 32 characters taken from a fixed 90-character table, indexed by a
 fixed 32-byte mask XORed with the owner's account ID as text: the SteamID64 on
 Steam (the folder name, not the 32-bit account ID) and the constant `1638` on
-every Epic install. A Steam save is therefore bound to its account; savebridge
+every Epic install. A Steam save is therefore bound to its account; Savebridge
 reads the owner from the folder name, also tries the Epic constant and the
 Steam accounts on the PC, and re-encrypts for the receiving account. Format and
 key derivation as documented by
@@ -607,7 +607,7 @@ string table near the end.
 Xbox adds two blobs:
 
 - `meta`: NUL-terminated JSON with the initial and current build IDs,
-  `gameVersion`, `saveVersion` and mods. savebridge copies it from one of the
+  `gameVersion`, `saveVersion` and mods. Savebridge copies it from one of the
   account's own saves (so it names the installed build) and sets the versions
   from the save's `SAV3` header.
 - `con`: the install chunks the save needs, `content0\0content1\0…`: the
@@ -630,7 +630,7 @@ blobs byte for byte.
 Xbox names are base-32 numbers (`0-9A-V`), least significant digit first:
 T is the save time in seconds since 0001-01-01, C the checkpoint number, E the
 episode (0 main story, 1 Clash in the Clouds, 2 and 3 Burial at Sea), N the save
-counter. `V2JUNDR1700220000.bkm` is Burial at Sea 1, checkpoint 7, 2023-02-15 21:57:51.
+counter. `IN4JSAR1700220000.bkm` is Burial at Sea 1, checkpoint 7, 2020-02-03 04:05:06.
 
 The save differs only in its head:
 
@@ -663,7 +663,7 @@ Findings from testing in game (Steam → Xbox):
 - Saves from 2023 (version 0x68) load; the game then saves in version 0x6A.
 - Imported saves appear next to the player's own and sync to the cloud.
 - Clash in the Clouds seems to keep one save: starting it dropped the older one.
-  savebridge imports a Clash save only when it is picked with `--only`.
+  Savebridge imports a Clash save only when it is picked with `--only`.
 - One of eleven imported saves (`Clinic_SuchongsLabs`, a `.sav`) was gone after
   a play session. The cause isn't known.
 - Loading imported late-game saves did not unlock achievements for the parts
@@ -701,13 +701,13 @@ other copy counts. This is an observed layout, not a general co-op parser.
 The downloaded Steam sample is CU2. Xbox checkpoints are CU2/CU3; Xbox
 progress is CU4. Engine 5.5.4/package versions agree; custom-version counts
 differ. Headers and versions are preserved, with no guessed build migration.
-The user confirmed the imported CU2 saves loaded in the current Xbox PC
-build on 2026-10-02. Xbox → Steam loading has not been confirmed in game.
+Imported CU2 saves load in the Xbox PC build of October 2026. Xbox → Steam has
+not been tried in the game.
 
 **To use it**, build the decoder once with `native\build_ooz.ps1` from this
 repository (Visual Studio's C++ tools and Git required), then set the environment
 variable `SAVEBRIDGE_OOZ` to the `ooz.exe` it makes. It is GPL, so it isn't part
-of savebridge's releases. The Xbox version must have saved once, and checkpoints
+of Savebridge's releases. The Xbox version must have saved once, and checkpoints
 have to be imported together with `Progress.sav`.
 
 Decompression uses the separately built GPL ooz CLI, pinned by
@@ -718,13 +718,12 @@ chunk boundaries. A bounded chunk cache avoids repeating native decompression
 within a CLI operation. The compact output has automated and independent
 decoder validation; its in-game load still needs a separate confirmation.
 No proprietary Oodle DLL is redistributed. The
-Steam SaveGames destination is provisional: there is no installed Steam
-save tree on this PC to confirm account subfolders. Download import and
-the Xbox WGS mapping have been checked against actual samples.
+Steam SaveGames destination is provisional: nobody has confirmed yet whether it
+has a folder per account. Importing downloads and the Xbox WGS mapping were
+checked against real saves.
 
 Real save files stay outside version control. Tests use synthetic GVAS,
-raw Oodle blocks and WGS stores. Synthetic round trips cover both directions;
-successful Steam → Xbox loading was separately confirmed by the user.
+raw Oodle blocks and WGS stores, and cover both directions.
 
 ### Resonance: A Plague Tale Legacy: blocked
 
@@ -743,6 +742,6 @@ full on both stores.
 - The only known method, [documented here](https://github.com/berkay496/ResonanceAPlagueTaleLegacySteamToGamePassSaveConvert),
   is live memory injection: break in the running game's save routine with a
   debugger and swap in the decrypted Steam save. It depends on the exact build
-  and needs administrator rights, so savebridge doesn't automate it.
+  and needs administrator rights, so Savebridge doesn't automate it.
 
 What would unblock it: the Xbox key or its derivation.

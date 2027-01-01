@@ -71,6 +71,7 @@ class ControlResonant(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 3669870
     xbox_package_prefix = 'Remedy.CONTROLResonant_'
+    store_id = '9P092299FSGW'
     process_prefixes = ('controlresonant',)
 
     def key_order(self, key: str) -> tuple:

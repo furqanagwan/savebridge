@@ -197,9 +197,10 @@ class Onimusha(ReEngineGame):
     id = 'onimusha'
     name = 'Onimusha: Way of the Sword'
     verified = ('steam-to-xbox',)
-    note = "loaded in game from the first conversion; savebridge's code matches it byte for byte"
+    note = "loaded in game from the first conversion; Savebridge's code matches it byte for byte"
     steam_app_id = 2638890
     xbox_package_prefix = 'F024294D.63383C66B8708_'
+    store_id = '9PJMHTRC9WKB'
     process_prefixes = ('onimusha',)
     seed = 0xA235A0818E21A7A6
     variant = 1

@@ -20,7 +20,7 @@ system.bin is game-wide data and settings, not an index of the slots, so it is
 only copied with --all.
 
 PS4 and PS5 store the same bare save, but nobody has written down what they call the
-files, so savebridge goes by the S@vE header and takes the slot from the name.
+files, so Savebridge goes by the S@vE header and takes the slot from the name.
 """
 
 from __future__ import annotations
@@ -92,6 +92,7 @@ class KingdomHearts3(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 2552450
     xbox_package_prefix = '39EA002F.KH3REMIND_'
+    store_id = '9MW28SRLC7XR'
     process_prefixes = ('kingdom hearts iii', 'khiii')
     xbox_keep_other_blobs = True
 
@@ -135,7 +136,7 @@ class KingdomHearts3(Game):
             plain = decrypt(data, account)
             if plain is not None:
                 return check_plain(plain, name)
-        raise SaveError(f'{name}: made by a Steam account savebridge cannot identify. Put the '
+        raise SaveError(f'{name}: made by a Steam account Savebridge cannot identify. Put the '
                         f'files in a folder named after that account\'s SteamID64 (the folder '
                         f'name under Steam\\ on the PC that made it) and try again.')
 

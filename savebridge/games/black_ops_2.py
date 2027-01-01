@@ -55,6 +55,7 @@ class BlackOps2(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 202970
     xbox_package_prefix = '38985CA0.CallofDutyBlackOps2PCMS_'
+    store_id = '9NFB5MDCWF47'
     process_prefixes = ('t6sp', 't6mp', 't6zm')
     steam_per_account = False
     xbox_keep_other_blobs = True

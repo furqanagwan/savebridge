@@ -1,25 +1,67 @@
-use std::{cell::Cell, ops::Range, rc::Rc};
+use std::{
+    cell::Cell,
+    ops::Range,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
-    App, Bounds, DispatchPhase, Div, ElementId, FocusHandle, HitboxBehavior, IntoElement, MouseButton,
+    App, Axis, Bounds, DispatchPhase, Div, ElementId, FocusHandle, HitboxBehavior, IntoElement, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, ScrollHandle, Styled,
     UniformListScrollHandle, Window, canvas, div, fill, point, prelude::*, px, size, uniform_list,
 };
 
 use crate::{focus, theme};
 
+/// How long the bar stays after the last movement.
+const LINGER: Duration = Duration::from_millis(800);
+
 /// A scrolling area with a bar at its side. Focus brings its controls into view.
 #[derive(Clone)]
 pub struct Scroller {
     scroll: ScrollHandle,
     focus: FocusHandle,
-    /// While the bar is dragged: how far down the thumb the pointer took it.
-    grab: Rc<Cell<Option<Pixels>>>,
+    bar: Rc<Bar>,
+}
+
+/// The bar only shows while something moves, or under the pointer.
+#[derive(Default)]
+struct Bar {
+    /// While it is dragged: how far down the thumb the pointer took it.
+    grab: Cell<Option<Pixels>>,
+    /// How far down the content was in the last frame, and when that changed.
+    offset: Cell<Pixels>,
+    moved: Cell<Option<Instant>>,
+    /// Whether a frame without it is already planned.
+    hiding: Cell<bool>,
+}
+
+impl Bar {
+    fn moving(&self, offset: Pixels) -> bool {
+        if self.offset.replace(offset) != offset {
+            self.moved.set(Some(Instant::now()));
+        }
+        self.moved.get().is_some_and(|moved| moved.elapsed() < LINGER)
+    }
+
+    fn hide_later(self: &Rc<Self>, window: &Window, cx: &App) {
+        if self.hiding.replace(true) {
+            return;
+        }
+        let this = self.clone();
+        window
+            .spawn(cx, async move |cx| {
+                cx.background_executor().timer(LINGER).await;
+                this.hiding.set(false);
+                cx.update(|window, _| window.refresh()).ok();
+            })
+            .detach();
+    }
 }
 
 impl Scroller {
     pub fn new(cx: &App) -> Self {
-        Self { scroll: ScrollHandle::new(), focus: cx.focus_handle(), grab: Rc::default() }
+        Self { scroll: ScrollHandle::new(), focus: cx.focus_handle(), bar: Rc::default() }
     }
 
     pub fn to_top(&self) {
@@ -40,7 +82,7 @@ impl Scroller {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .track_focus(&self.focus)
-            .child(focus::area(&self.focus, &self.scroll))
+            .child(focus::area(&self.focus, &self.scroll, Axis::Vertical))
             .child(content);
         div().relative().flex().flex_col().size_full().min_h_0().child(area).child(self.bar())
     }
@@ -59,13 +101,13 @@ impl Scroller {
             .size_full()
             .min_h_0()
             .track_focus(&self.focus)
-            .child(focus::area(&self.focus, &self.scroll))
+            .child(focus::area(&self.focus, &self.scroll, Axis::Vertical))
             .child(uniform_list(id, count, rows).track_scroll(&handle).size_full())
             .child(self.bar())
     }
 
     fn bar(&self) -> impl IntoElement + use<> {
-        let (scroll, grab) = (self.scroll.clone(), self.grab.clone());
+        let (scroll, bar) = (self.scroll.clone(), self.bar.clone());
         canvas(
             {
                 let scroll = scroll.clone();
@@ -74,12 +116,15 @@ impl Scroller {
                     Some((thumb, window.insert_hitbox(track, HitboxBehavior::BlockMouseExceptScroll)))
                 }
             },
-            move |track, state, window, _| {
+            move |track, state, window, cx| {
                 let Some((thumb, hitbox)) = state else { return };
-                let strong = grab.get().is_some() || hitbox.is_hovered(window);
-                window.paint_quad(
-                    fill(thumb, theme::white(if strong { 0.45 } else { 0.18 })).corner_radii(thumb.size.width / 2.),
-                );
+                let (moving, over) = (bar.moving(scroll.offset().y), hitbox.is_hovered(window));
+                if moving {
+                    bar.hide_later(window, cx);
+                }
+                if moving || over || bar.grab.get().is_some() {
+                    window.paint_quad(fill(thumb, theme::white(0.45)).corner_radii(thumb.size.width / 2.));
+                }
                 let drag_to = {
                     let scroll = scroll.clone();
                     move |y: Pixels| {
@@ -89,7 +134,7 @@ impl Scroller {
                     }
                 };
                 window.on_mouse_event({
-                    let (grab, drag_to) = (grab.clone(), drag_to.clone());
+                    let (bar, drag_to, hitbox) = (bar.clone(), drag_to.clone(), hitbox.clone());
                     move |event: &MouseDownEvent, phase, window, cx| {
                         if phase == DispatchPhase::Bubble
                             && event.button == MouseButton::Left
@@ -101,7 +146,7 @@ impl Scroller {
                             } else {
                                 thumb.size.height / 2.
                             };
-                            grab.set(Some(taken));
+                            bar.grab.set(Some(taken));
                             drag_to(event.position.y - taken);
                             cx.stop_propagation();
                             window.refresh();
@@ -109,25 +154,27 @@ impl Scroller {
                     }
                 });
                 window.on_mouse_event({
-                    let grab = grab.clone();
-                    move |event: &MouseMoveEvent, _, window, _| {
-                        if let Some(taken) = grab.get() {
+                    let bar = bar.clone();
+                    move |event: &MouseMoveEvent, phase, window, _| {
+                        if let Some(taken) = bar.grab.get() {
                             drag_to(event.position.y - taken);
+                            window.refresh();
+                        } else if phase == DispatchPhase::Bubble && hitbox.is_hovered(window) != over {
                             window.refresh();
                         }
                     }
                 });
                 window.on_mouse_event(move |_: &MouseUpEvent, _, window, _| {
-                    if grab.take().is_some() {
+                    if bar.grab.take().is_some() {
                         window.refresh();
                     }
                 });
             },
         )
         .absolute()
-        .top_1()
-        .bottom_1()
-        .right_1()
+        .top_0()
+        .bottom_0()
+        .right_0()
         .w(px(8.))
     }
 }

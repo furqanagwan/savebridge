@@ -4,9 +4,9 @@ use gpui::{
     Context, Entity, IntoElement, ParentElement, SharedString, Styled, Task, Window, div, prelude::*, px,
 };
 
-use super::{Loaded, Page, empty, frame, thumbnail};
+use super::{Loaded, Page, empty, frame, games::thumbnail, intro};
 use crate::{
-    controls::{Button, Notice, NoticeBar, Scroller, busy, caption, heading, row, soft, strong},
+    controls::{Button, Notice, NoticeBar, Scroller, caption, placeholder_rows, row, strong},
     services::{
         cli, desktop,
         library::Library,
@@ -101,7 +101,7 @@ impl Render for BackupsPage {
                 list = list.child(
                     row()
                         .id(("backup", index))
-                        .child(thumbnail(game.and_then(|game| game.meta.header.as_deref())))
+                        .child(thumbnail(game.and_then(|game| game.meta.wide())))
                         .child(div().flex().flex_col().flex_1().min_w_0().child(strong(name)).child(caption(detail)))
                         .child(restore),
                 );
@@ -111,20 +111,11 @@ impl Render for BackupsPage {
             .label("Open folder")
             .icon(icon::OPEN_FOLDER)
             .on_click(|_, _, cx| desktop::open_folder(&settings::backups_folder(), cx));
+        let text = "Before every write, Savebridge zips up the saves it is about to change. Restoring puts a backup back, \
+                    and backs up the current saves first, so you can undo that too.";
         let content = div()
-            .gap_5()
-            .child(
-                div()
-                    .flex()
-                    .items_end()
-                    .justify_between()
-                    .gap_8()
-                    .child(div().flex().flex_col().gap_2().max_w(px(760.)).child(heading("Backups")).child(soft(
-                        "Before every write, savebridge zips up the saves it is about to change. Restoring puts a \
-                         backup back, and backs up the current saves first, so you can undo that too.",
-                    )))
-                    .child(folder),
-            )
+            .gap_6()
+            .child(intro("Backups", text, folder))
             .children(self.result.clone().map(|notice| {
                 NoticeBar::new("restore result", notice).on_close(cx.listener(|page, _, _, cx| {
                     page.result = None;
@@ -136,8 +127,8 @@ impl Render for BackupsPage {
                     NoticeBar::new("backups error", Notice::error("Couldn't list backups", error))
                 }),
             )
-            .when(self.backups.busy() && self.backups.value.is_none(), |content| content.child(busy("Loading…")))
+            .when(self.backups.busy() && self.backups.value.is_none(), |content| content.child(placeholder_rows(4, px(88.))))
             .child(list);
-        frame(&self.scroller, content, cx)
+        frame(&self.scroller, px(80.), content, cx)
     }
 }

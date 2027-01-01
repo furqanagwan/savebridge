@@ -45,8 +45,7 @@ def _select(game: Game, saves: dict[str, Save], args) -> list[Save]:
 
 
 def _pick_files(game: Game, saves: list[Save], args) -> list[Save]:
-    spec = getattr(args, 'files', None)
-    return [game.pick_files(s, spec) for s in saves] if spec else saves
+    return [game.pick_files(s, args.files) for s in saves] if args.files else saves
 
 
 def _apply_slot_map(game: Game, saves: list[Save], spec: str | None) -> list[Save]:
@@ -217,7 +216,8 @@ def cmd_games(args) -> int:
     on = {g.id: consoles.platforms_of(g) for g in GAMES.values()}
     if args.json:
         return _emit([{'id': g.id, 'name': g.name, 'steam_app_id': g.steam_app_id,
-                       'xbox_package': g.xbox_package_prefix.rstrip('_'), 'playstation': on[g.id],
+                       'xbox_package': g.xbox_package_prefix.rstrip('_'), 'store_id': g.store_id,
+                       'playstation': on[g.id],
                        'verified': list(g.verified), 'note': g.note} for g in GAMES.values()])
     w = max(len(g.id) for g in GAMES.values())
     for g in GAMES.values():
@@ -326,6 +326,7 @@ def cmd_import(args) -> int:
     if not r.saves:
         return report.nothing(f'No {game.name} saves found in the given paths.')
     saves = _apply_slot_map(game, _pick_files(game, _select(game, r.saves, args), args), args.slot_map)
+    community.refuse_malware({f'{s.key}/{part}': data for s in saves for part, data in s.parts.items()})
     return _write(game, saves, dest, args, report)
 
 
@@ -392,7 +393,7 @@ def cmd_inspect(args) -> int:
 def _pick_backup(game: Game, name: str | None):
     found = backups(game.id)
     if not found:
-        raise SaveError(f'no savebridge backups for {game.name}')
+        raise SaveError(f'no Savebridge backups for {game.name}')
     if not name or name == 'latest':
         return found[0]
     hit = [b for b in found if name in (b.path.name, b.path.stem, str(b.path))]
@@ -425,11 +426,11 @@ def cmd_locate(args) -> int:
 
 
 def _library(args) -> Path:
-    if getattr(args, 'library', None):
+    if args.library:
         return Path(args.library)
     lib = community.repo_library()
     if lib is None:
-        raise SaveError('no saves/ folder here; run this in a clone of the savebridge repository '
+        raise SaveError('no saves/ folder here; run this in a clone of the Savebridge repository '
                         'or pass --library')
     return lib
 
@@ -444,36 +445,63 @@ def cmd_submit(args) -> int:
         raise SaveError('give the save files, or --from steam|xbox for your own saves')
     for w in r.warnings:
         print(f'warning: {w}')
-    saves = _select(game, r.saves, args)
+    saves = _pick_files(game, _select(game, r.saves, args), args)
     meta = {'title': args.title, 'author': args.author, 'platform': args.platform,
             'game_version': args.game_version, 'description': args.description or '',
             'tested': [{'platform': t, 'by': args.author, 'game_version': args.game_version}
                        for t in args.tested_on or []]}
-    folder = community.submit(game, saves, meta, _library(args), args.allow_personal_data)
-    print(f'Packaged {len(saves)} save(s) for {game.name}:')
+    # Without a clone of the repository, the folder to upload is made right here.
+    library = Path(args.library) if args.library else community.repo_library() or Path('saves')
+    folder = community.submit(game, saves, meta, library, args.allow_personal_data)
+    print(f'Checked and packaged {len(saves)} save(s) for {game.name}:')
     for w in community.possible_binary_ids(saves):
         print(f'  note: {w}')
     for s in saves:
         print(f'  {s.key:<20} {game.describe(s)}')
-    print(f'\n  {folder}\n\nCommit this folder and open a pull request; the checks run automatically.')
+    print(f'\n  {folder.absolute()}\n\nAdd this folder to the repository with a pull request: '
+          f'{community.REPOSITORY}/tree/main/saves#sharing-a-save')
     return 0
+
+
+def _check_library(args) -> int:
+    """0: all is well, 1: something has to be put right, 3: malware."""
+    lib = _library(args).absolute()
+    others = []
+    if args.changed:
+        changed = Path(args.changed).read_text(encoding='utf-8').splitlines()
+        ids, others = community.touched(changed)
+        # Git can also point to another repository from here. That shows up as an empty folder.
+        others += [p for p in changed if p not in others and (lib.parent / p).is_dir()]
+        gone = [i for i in ids if not (lib / i).is_dir()]
+        reports = community.check(lib, [i for i in ids if i not in gone], args.antivirus)
+        reports |= {i: community.Report(notes=['this removes the save']) for i in gone}
+    else:
+        reports = community.check(lib, [args.id] if args.id else None, args.antivirus)
+    if others:
+        reports['Other files'] = community.Report(problems=[
+            'a save can\'t come together with other changes', *(f'{path} is not part of a save' for path in others)])
+    malware = [k for k, r in reports.items() if r.malware]
+    bad = [k for k, r in reports.items() if r.malware or r.problems]
+    if args.json:
+        _emit({k: vars(r) for k, r in reports.items()})
+    else:
+        for k, r in reports.items():
+            print(f'{"MALWARE" if r.malware else "FAIL" if r.problems else "ok"}  {k}')
+            for line in [*r.malware, *r.problems, *(f'note: {n}' for n in r.notes)]:
+                print(f'        {line}')
+        print(f'\n{len(reports)} checked, {len(bad)} with problems, {len(malware)} of them with malware.')
+    if args.report:
+        shown = reports if args.changed else {k: reports[k] for k in bad}
+        Path(args.report).write_text(community.markdown(shown), encoding='utf-8')
+    return 3 if malware else 1 if bad else 0
 
 
 def cmd_community(args) -> int:
     if args.action == 'check':
-        lib = _library(args)
-        results = community.check(lib)
-        bad = {k: v for k, v in results.items() if v}
-        for k, v in results.items():
-            print(f'{"FAIL" if v else "ok  "}  {k}')
-            for problem in v:
-                print(f'        {problem}')
-            for note in community.folder_warnings(lib / k):
-                print(f'        note: {note}')
-        print(f'\n{len(results)} save(s) checked, {len(bad)} with problems.')
-        return 1 if bad else 0
+        return _check_library(args)
     if args.action == 'index':
-        print(f'wrote {community.write_index(_library(args))}')
+        for path in community.write_index(_library(args)):
+            print(f'wrote {path}')
         return 0
     if args.action == 'get':
         if not args.id:
@@ -510,7 +538,7 @@ def cmd_backups(args) -> int:
                        'time': b.when.isoformat(), 'platform': b.platform, 'account': b.who,
                        'size': long_path(b.path).stat().st_size} for b in found])
     if not found:
-        print('No backups yet. savebridge makes one before every write.')
+        print('No backups yet. Savebridge makes one before every write.')
         return 0
     for b in found:
         print(f'{b.when:%Y-%m-%d %H:%M:%S}  {b.game_id:<22} {b.platform:<5} {b.who:<18} {b.path.name}')
@@ -556,11 +584,11 @@ def main(argv: list[str] | None = None) -> int:
     choose.add_argument('--only', metavar='KEYS', help='comma-separated saves, e.g. slot1,slot3,autosave')
     choose.add_argument('--all', action='store_true',
                         help='include optional saves too (e.g. profile/settings)')
+    choose.add_argument('--files', metavar='SPEC',
+                        help="only some files of a save, for games with many per save: "
+                             "'newest', 'newest:N' or comma-separated names")
 
     writing = argparse.ArgumentParser(add_help=False)
-    writing.add_argument('--files', metavar='SPEC',
-                         help="only some files of a save, for games with many per save: "
-                              "'newest', 'newest:N' or comma-separated names")
     writing.add_argument('--slot-map', metavar='MAP',
                          help='move slots while copying, e.g. 1:5,2:6')
     writing.add_argument('--dry-run', action='store_true', help='show the plan, write nothing')
@@ -627,17 +655,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument('--description', help='what is unlocked, what is left to do, achievements left')
     p.add_argument('--tested-on', action='append', choices=list(package.PLATFORMS),
                    help='platforms you loaded it on (repeatable)')
-    p.add_argument('--library', help='saves/ folder (default: the one in this repository)')
+    p.add_argument('--library', help='saves/ folder (default: the one in this repository, or a new one here)')
     p.add_argument('--allow-personal-data', action='store_true',
                    help='package even if the privacy scan finds something (not recommended)')
 
     p = sub.add_parser('community', parents=[as_json], help='browse and download community saves')
     p.add_argument('action', choices=['list', 'get', 'check', 'index'])
-    p.add_argument('id', nargs='?', help='list: a game; get: a save id from the list')
+    p.add_argument('id', nargs='?', help='list: a game; get and check: a save id from the list')
     p.add_argument('--platform', choices=list(package.PLATFORMS), help='list: only saves from this platform')
     p.add_argument('--out', help='get: where to download (default %%LOCALAPPDATA%%\\savebridge\\community)')
     p.add_argument('--local', action='store_true', help='use the saves/ folder of this clone, not GitHub')
     p.add_argument('--library', help='check/index: saves/ folder (default: the one in this repository)')
+    p.add_argument('--antivirus', action='store_true', help='check: fail unless an antivirus looked at the files')
+    p.add_argument('--changed', metavar='FILE', help='check: only the saves that a pull request changes; FILE lists '
+                                                     'the changed files, one per line')
+    p.add_argument('--report', metavar='FILE', help='check: write the result as Markdown')
 
     p = sub.add_parser('backups', parents=[as_json], help='list the backups made before each write')
     p.add_argument('game', nargs='?')

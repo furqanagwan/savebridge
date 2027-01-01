@@ -3,7 +3,7 @@
     Steam  Documents/The Witcher 3/gamesaves/<Name>.sav + <Name>.png   (per PC)
     Xbox   container <Name>, blobs sav, scr (the .png), meta, con
 
-<Name> is e.g. ManualSave_11c607_7ea47400_3375e79 (also AutoSave, QuickSave,
+<Name> is e.g. ManualSave_1a2b3c_4d5e6f00_7a8b9c0 (also AutoSave, QuickSave,
 CheckPoint). The .sav is the same on both stores: 'SNFHFZLC', a chunk count,
 the data offset (0xC0C), then per chunk (compressed size, decompressed size,
 end offset) and LZ4 blocks. Steam fills in every end offset; the Xbox build
@@ -23,7 +23,7 @@ No account ID anywhere. The Xbox-only input and settings containers are left alo
 PlayStation keeps all saves in one console save, next to user.settings: per save a
 .sav with the Xbox layout, and a .req with the install chunks as text
 ('content0;content1;'). There is no picture. The names have dots and other words for
-the kinds of save (Manual.11c607.7ea47400.3375e79.sav, CheckPt...). As documented by
+the kinds of save (Manual.1a2b3c.4d5e6f00.7a8b9c0.sav, CheckPt...). As documented by
 JKamsker/PS5SaveGame-Toolkit and, for the same names on Switch, cahian/w3save.
 """
 
@@ -154,6 +154,7 @@ class Witcher3(Game):
     verified = ('steam-to-xbox',)
     steam_app_id = 292030
     xbox_package_prefix = 'CDPROJEKTSA.Witcher3GOTY_'
+    store_id = 'C261457LCNMJ'
     process_prefixes = ('witcher3',)
     steam_per_account = False
 
