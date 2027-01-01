@@ -51,10 +51,11 @@ def reading(what: str = ''):
 
 def is_zip(path: Path) -> bool:
     """Whether it is a ZIP, also if its end is missing because the download stopped."""
-    if not path.is_file():
+    try:
+        with path.open('rb') as f:
+            return f.read(4) == b'PK\3\4' or zipfile.is_zipfile(path)
+    except OSError:   # a folder, or a file that can't be opened: whoever reads it says why
         return False
-    with path.open('rb') as f:
-        return f.read(4) == b'PK\3\4' or zipfile.is_zipfile(path)
 
 
 @contextmanager

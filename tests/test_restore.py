@@ -1,6 +1,9 @@
+import io
 import json
+import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -54,6 +57,26 @@ class RestoreTest(unittest.TestCase):
         newest_first = core.backups('cuphead')
         self.assertEqual(self.run_cli('restore', 'cuphead', newest_first[0].path.name)[0], 0)
         self.assertEqual(self.slot0(), slot(40))
+
+    def test_a_write_that_windows_stops(self):
+        d = self.local / 'dl'
+        d.mkdir()
+        (d / 'cuphead_player_data_v1_slot_0.sav').write_bytes(slot(9))
+        replace, err = os.replace, io.StringIO()
+
+        def refuse(src, dst):
+            if Path(dst).name == 'containers.index':
+                raise PermissionError(13, 'Permission denied', str(src), None, str(dst))
+            replace(src, dst)
+
+        with mock.patch('sys.stdout'), redirect_stderr(err), mock.patch.object(os, 'replace', refuse):
+            self.assertEqual(cli.main(['import', 'cuphead', str(d), '--to', 'xbox']), 2)
+        self.assertRegex(err.getvalue(), r'containers\.index: Permission denied\.(.|\n)* back: .*-xbox-.*\.zip\n$')
+        self.assertEqual(self.slot0(), slot(3))
+        # An old file that is still in use is no reason to stop.
+        with mock.patch.object(Path, 'unlink', side_effect=PermissionError(13, 'Permission denied')):
+            self.assertEqual(self.run_cli('import', 'cuphead', str(d), '--to', 'xbox')[0], 0)
+        self.assertEqual(self.slot0(), slot(9))
 
     def test_unknown_backup_name(self):
         self.run_cli('import', 'cuphead', str(self.local), '--to', 'xbox', '--dry-run')

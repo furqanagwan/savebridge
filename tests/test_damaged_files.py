@@ -4,12 +4,12 @@ import random
 import tempfile
 import unittest
 import zipfile
-from contextlib import suppress
+from contextlib import redirect_stderr, suppress
 from functools import partial
 from pathlib import Path
 from unittest import mock
 
-from savebridge import core
+from savebridge import cli, core
 from savebridge.diagnostics import inspect_saves
 from savebridge.games import GAMES, Game, Save, SaveError
 from savebridge.package import NOBODY
@@ -91,6 +91,20 @@ class DamagedZipTest(unittest.TestCase):
                 for read in (partial(core.scan, GAMES['cuphead']), inspect_saves):
                     with self.subTest(what), self.assertRaisesRegex(SaveError, f'^download.zip {why}'):
                         read([path])
+
+
+class NoAccessTest(unittest.TestCase):
+    def test_a_file_that_windows_does_not_open(self):
+        hint = 'Another program may be using it, or Windows protects the folder.'
+        for error, said in (
+            (PermissionError(13, 'Permission denied', '\\\\?\\C:\\Saves\\1.sav'), f'C:\\Saves\\1.sav: Permission denied. {hint}'),
+            (OSError(28, 'No space left on device', 'C:\\Saves\\1.sav'), 'C:\\Saves\\1.sav: No space left on device'),
+            (OSError('no file'), 'no file'),
+        ):
+            out = io.StringIO()
+            with self.subTest(said), mock.patch.object(cli, 'cmd_games', side_effect=error), redirect_stderr(out):
+                self.assertEqual(cli.main(['games']), 2)
+                self.assertEqual(out.getvalue(), f'error: {said}\n')
 
 
 if __name__ == '__main__':

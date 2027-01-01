@@ -151,11 +151,14 @@ def _write(game: Game, saves: list[Save], dest: Target, args, report: _Report, m
     if bak:
         report.data['backup'] = str(bak)
         report.say(f'\nBacked up {dest.platform} saves to {bak}')
-    dest.write(saves)
     try:
+        dest.write(saves)
         dest.verify(saves)
-    except SaveError as e:
-        raise SaveError(f'{e}; restore from {bak}') from None
+    except (SaveError, WgsError, OSError) as e:
+        why = _no_access(e) if isinstance(e, OSError) else str(e)
+        if bak:
+            why += f'\nNot every save may be complete now. Put the backup from just before back: {bak}'
+        raise SaveError(why) from None
     report.data['written'] = True
     report.say(f'Wrote and verified {len(saves)} save(s).')
     if dest.uses_wgs:
@@ -566,6 +569,15 @@ def cmd_restore(args) -> int:
     return _write(game, saves, dest, args, report, merge=False)
 
 
+def _no_access(e: OSError) -> str:
+    """What to say about a file that can't be read or written."""
+    path = str(e.filename2 or e.filename or '').removeprefix('\\\\?\\')
+    if not path:
+        return str(e)
+    hint = '. Another program may be using it, or Windows protects the folder.' if isinstance(e, PermissionError) else ''
+    return f'{path}: {e.strerror}{hint}'
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, 'reconfigure'):
@@ -693,6 +705,9 @@ def main(argv: list[str] | None = None) -> int:
         return handler(args)
     except (SaveError, WgsError) as e:
         print(f'error: {e}', file=sys.stderr)
+        return 2
+    except OSError as e:
+        print(f'error: {_no_access(e)}', file=sys.stderr)
         return 2
 
 

@@ -21,6 +21,7 @@ import os
 import struct
 import time
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -232,5 +233,5 @@ class WgsStore:
         tmp.write_bytes(idx.build())
         os.replace(tmp, self.index_path)
         for p in superseded:
-            if p.exists():
-                p.unlink()
+            with suppress(OSError):   # nothing points to it anymore, so it may also stay
+                p.unlink(missing_ok=True)
