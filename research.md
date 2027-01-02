@@ -666,7 +666,18 @@ zlib blocks of 32 KB (level 6). Saves from Steam in 2021 and from Xbox in 2026 h
   older saves don't know. They may be missing in levels that such a save has
   already visited.
 
-Loading a converted save in the game hasn't been tried yet.
+- **Scripts that were running are in the save**, and Steam saves from 2021 come from a
+  32-bit game while the Xbox version is 64-bit. A call is stored in its object as: its
+  place in the code (index), u32 1, the function (index, negative: an import), the
+  object it runs on (index), u32 size of its variables, the variables. An object takes
+  4 bytes more with 64 bit, a text too, without padding: `Script.executeActions` has 16
+  instead of 12. With the wrong size the game crashes while loading. Automatic saves
+  from the start of a level have no running scripts, so they load as they are.
+  Savebridge corrects the sizes when it writes into the Xbox version. Whether the
+  Legacy Edition on Steam is 64-bit too isn't known, so saves for Steam stay as they are.
+
+Verified in the game on Xbox with four saves from Steam, of the main game and of
+Minerva's Den. Two of them had running scripts and crashed it before.
 
 ### BioShock Infinite
 

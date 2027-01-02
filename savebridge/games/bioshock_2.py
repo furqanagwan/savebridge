@@ -26,6 +26,10 @@ They are Unreal Engine 2 packages:
 
 Offsets in the head of a compressed package are those in the unpacked one.
 
+Scripts that were running are in the objects they belong to. Each call is its place in the
+code before, u32 1, the function, its object, u32 size of its variables, the variables. With
+64 bit that size is another for some functions, and the game crashes if it isn't right.
+
 No account ID anywhere. mainSave.bsg has the name of the PC it was made on, as the text
 property ComputerName of LevelInfo. Shared saves don't, and are not compressed. The Xbox
 container Bio2UserSettings.xb1 has the player's settings, so it is left alone.
@@ -42,8 +46,9 @@ from dataclasses import replace
 from itertools import accumulate
 from pathlib import Path
 
-from ..platforms import Account, documents_dir
-from .base import Game, ReadResult, Save, SaveError, check_unpacked
+from ..platforms import Account, XboxAccount, documents_dir
+from .base import Game, ReadResult, Save, SaveError, check_unpacked, reading
+from .bioshock_2_calls import CALLS
 
 LABEL, DLC, MAIN = PARTS = ('label.bsh', 'DLContentInfo.pkg', 'mainSave.bsg')   # of a save
 XBOX_FOLDER = 'BIO2_SaveGames'
@@ -211,6 +216,57 @@ def without_computer_name(package: bytes) -> bytes:
     return bytes(out)
 
 
+def _running(package: bytes) -> list[tuple[int, int, int]]:
+    """Where an unpacked package has the size of a call's variables: (position, size now, with 64 bit)."""
+    count, at, _, _, imports, imports_at = struct.unpack_from('<6I', package, FLAGS + 4)
+    r, names = Reader(package, at), []
+    for _ in range(count):
+        names.append(r.text().lower())
+        r.take(8)
+    r.at, found = imports_at, []
+    for _ in range(imports):   # package and name of its class, what it is in, its name
+        r.number(), r.take(4)
+        kind = r.number()
+        owner, = struct.unpack('<4xi', r.take(8))
+        found.append((names[kind], owner, names[r.number()]))
+        r.take(4)
+    sizes = {}
+    for n, (kind, owner, name) in enumerate(found):
+        if kind != 'function':
+            continue
+        path = [name]
+        while owner < 0 and len(path) < 9:
+            _, owner, name = found[-owner - 1]
+            path.insert(0, name)
+        if '.'.join(path) in CALLS:
+            reference = bytearray(compact(n + 1))
+            reference[0] |= 0x80   # negative: an import
+            sizes[bytes(reference)] = CALLS['.'.join(path)]
+    if not sizes:
+        return []
+    out = []
+    call = re.compile(rb'(?s)\x01\0\0\0(?=(%s)(?:[\0-\x3f]|[\x40-\x7f][\x80-\xff]{0,3}[\0-\x7f])(....))'
+                      % b'|'.join(map(re.escape, sizes)))
+    for m in call.finditer(package):
+        old, new = sizes[m[1]]
+        if int.from_bytes(m[2], 'little') == old:
+            out.append((m.start(2), old, new))
+    return out
+
+
+def for_64_bit(package: bytes) -> bytes:
+    """A mainSave.bsg that the 64-bit game can load. Nothing changes if it already can."""
+    plain = unpack(package)
+    with reading('mainSave.bsg is '):
+        found = _running(plain)
+    if not found:
+        return package
+    out = bytearray(plain)
+    for at, _, size in found:
+        struct.pack_into('<I', out, at, size)
+    return pack(bytes(out))
+
+
 # ---- saves -------------------------------------------------------------------------
 
 def from_steam(data: bytes) -> tuple[str, dict[str, bytes]]:
@@ -279,6 +335,7 @@ class BioShock2(Game):
     xbox_package_prefix = '79ACB67D.5993561b-0f7f-4f86-a385-0bfdcfe22a01_'
     store_id = 'BP8T903FZL2X'
     process_prefixes = ('bioshock2',)
+    verified = ('steam-to-xbox',)
 
     def key_order(self, key: str) -> tuple:
         if not NAME.fullmatch(key):
@@ -364,6 +421,11 @@ class BioShock2(Game):
 
     def prepare(self, saves: list[Save], existing: dict[str, Save]) -> list[Save]:
         return [replace(ordinary(s), parts=s.parts | {MAIN: pack(s.parts[MAIN])}) for s in saves]
+
+    def rebind(self, save: Save, target: Account) -> Save:
+        if not isinstance(target, XboxAccount):
+            return save
+        return replace(save, parts=save.parts | {MAIN: for_64_bit(save.parts[MAIN])})
 
     def for_sharing(self, save: Save) -> Save:
         save = ordinary(save)

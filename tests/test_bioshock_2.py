@@ -111,6 +111,40 @@ class FormatTest(unittest.TestCase):
         self.assertIsNone(GAME.identify(b'settings', 'dl/Bio2UserSettings.xb1/data'))
 
 
+def running(size: int, function: str = 'executeActions') -> bytes:
+    """An unpacked mainSave.bsg with a call of Scripting.Script.<function> in its only object."""
+    call = b'\x0a\1\0\0\0' + b'\x84' + number(700) + struct.pack('<I', size) + words('a text')
+    words_in = ('Core', 'Package', 'Scripting', 'Class', 'Script', 'Function', function)
+    names = b''.join(words(n) + bytes(8) for n in words_in)
+    def item(package, kind, owner, name):
+        return b''.join([number(package), bytes(4), number(kind), bytes(4), struct.pack('<i', owner), number(name), bytes(4)])
+    imports = item(0, 1, 0, 2) + item(0, 3, -1, 4) + item(0, 1, 0, 0) + item(0, 5, -2, 6)
+    at = 64 + len(call)
+    return (struct.pack('<I2H7I', 0x9E2A83C1, 143, 59, 0x740001, len(words_in), at, 0, 64, 4, at + len(names))
+            + bytes(16) + struct.pack('<3I', 1, 0, len(words_in)) + call + names + imports)
+
+
+class RunningScriptsTest(unittest.TestCase):
+    def test_sizes_for_64_bit(self):
+        new = b2.for_64_bit(packed(running(12)))
+        self.assertEqual(new, packed(running(16)))
+        self.assertEqual(b2.for_64_bit(new), new)
+        for other in (packed(running(13)), packed(running(12, 'somethingElse')), packed(level())):
+            self.assertEqual(b2.for_64_bit(other), other)
+
+    def test_a_wrong_reference(self):
+        package = bytearray(running(12))
+        package[28:32] = struct.pack('<I', 9)   # more imports than there are
+        with self.assertRaises(SaveError):
+            b2.for_64_bit(packed(bytes(package)))
+
+    def test_only_saves_for_xbox_change(self):
+        save = Save(NAME, parts() | {'mainSave.bsg': packed(running(12))})
+        xbox = GAME.rebind(save, platforms.XboxAccount(1, Path('x')))
+        self.assertEqual(xbox.parts, save.parts | {'mainSave.bsg': packed(running(16))})
+        self.assertEqual(GAME.rebind(save, platforms.LocalAccount()), save)
+
+
 class EndToEndTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
